@@ -522,8 +522,8 @@ components:
           pattern: \S
           type: string
         locale:
-          description: Language tag for the signing UI shown to this signer (IETF BCP 47). Optional, defaults to the document
-            locale.
+          description: 'Language tag for the signing UI shown to this signer (IETF BCP 47). Optional, defaults to English
+            (en). Supported: pl, en.'
           examples:
           - pl
           type: string
