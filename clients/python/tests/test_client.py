@@ -31,7 +31,7 @@ def build_client(handler, **kwargs):
     )
 
 
-def test_describe_credentials_reports_the_environment():
+def test_describe_credentials_reports_the_company_and_the_environment():
     seen = {}
 
     def handler(request):
@@ -41,6 +41,7 @@ def test_describe_credentials_reports_the_environment():
             json={
                 "valid": True,
                 "companyId": "co-1",
+                "companyName": "ACME sp. z o.o.",
                 "environmentId": "env-1",
                 "environmentType": "SANDBOX",
             },
@@ -52,7 +53,21 @@ def test_describe_credentials_reports_the_environment():
     assert seen["url"] == "https://api.test/api/publics/v1/credentials"
     assert credentials.valid is True
     assert credentials.company_id == "co-1"
+    assert credentials.company_name == "ACME sp. z o.o."
     assert credentials.environment_type == "SANDBOX"
+
+
+def test_describe_credentials_leaves_the_company_name_empty_when_the_api_sends_none():
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={"valid": True, "companyId": "co-1", "environmentId": "PROD", "environmentType": "PROD"},
+        )
+
+    with build_client(handler) as client:
+        credentials = client.describe_credentials()
+
+    assert credentials.company_name is None
 
 
 def test_sends_credentials_as_headers():

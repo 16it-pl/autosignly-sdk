@@ -96,14 +96,29 @@ class AutosignlyClientTest {
     }
 
     @Test
-    void describeCredentialsReportsTheEnvironment() {
-        answer(200, "{\"valid\":true,\"companyId\":\"co-1\",\"environmentId\":\"env-1\",\"environmentType\":\"SANDBOX\"}");
+    void describeCredentialsReportsTheCompanyAndTheEnvironment() {
+        answer(200, "{\"valid\":true,\"companyId\":\"co-1\",\"companyName\":\"ACME sp. z o.o.\",\"environmentId\":\"env-1\",\"environmentType\":\"SANDBOX\"}");
 
         var credentials = client.describeCredentials();
 
         assertThat(calls.get(0).path()).endsWith("/credentials");
         assertThat(credentials.companyId()).isEqualTo("co-1");
+        assertThat(credentials.companyName()).isEqualTo("ACME sp. z o.o.");
         assertThat(credentials.environmentType()).isEqualTo("SANDBOX");
+    }
+
+    @Test
+    void describeCredentialsLeavesTheCompanyNameEmptyWhenTheApiSendsNone() {
+        answer(200, "{\"valid\":true,\"companyId\":\"co-1\",\"environmentId\":\"PROD\",\"environmentType\":\"PROD\"}");
+
+        assertThat(client.describeCredentials().companyName()).isNull();
+    }
+
+    @Test
+    void credentialsBuiltWithoutACompanyNameKeepCompiling() {
+        var credentials = new Models.Credentials(true, "co-1", "PROD", "PROD");
+
+        assertThat(credentials.companyName()).isNull();
     }
 
     @Test

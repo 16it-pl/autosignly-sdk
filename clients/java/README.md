@@ -33,6 +33,7 @@ var client = AutosignlyClient.of(System.getenv("AUTOSIGNLY_API_KEY"),
                                  System.getenv("AUTOSIGNLY_API_SECRET"));
 
 var credentials = client.describeCredentials();
+System.out.println(credentials.companyName());      // "ACME sp. z o.o."
 System.out.println(credentials.environmentType());  // "PROD" or "SANDBOX"
 ```
 
