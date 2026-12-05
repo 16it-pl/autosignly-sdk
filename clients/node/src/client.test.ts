@@ -68,16 +68,33 @@ test("invalid credentials do not throw", async () => {
   assert.equal(await client.validateCredentials(), false);
 });
 
-test("describeCredentials reports the environment", async () => {
+test("describeCredentials reports the company and the environment", async () => {
   const { client, calls } = buildClient(() =>
-    json({ valid: true, companyId: "co-1", environmentId: "env-1", environmentType: "SANDBOX" }),
+    json({
+      valid: true,
+      companyId: "co-1",
+      companyName: "ACME sp. z o.o.",
+      environmentId: "env-1",
+      environmentType: "SANDBOX",
+    }),
   );
 
   const credentials = await client.describeCredentials();
 
   assert.equal(calls[0].url, "https://api.test/api/publics/v1/credentials");
   assert.equal(credentials.companyId, "co-1");
+  assert.equal(credentials.companyName, "ACME sp. z o.o.");
   assert.equal(credentials.environmentType, "SANDBOX");
+});
+
+test("describeCredentials leaves the company name empty when the API sends none", async () => {
+  const { client } = buildClient(() =>
+    json({ valid: true, companyId: "co-1", environmentId: "PROD", environmentType: "PROD" }),
+  );
+
+  const credentials = await client.describeCredentials();
+
+  assert.equal(credentials.companyName, undefined);
 });
 
 test("listDocuments parses the page and sends the filters", async () => {

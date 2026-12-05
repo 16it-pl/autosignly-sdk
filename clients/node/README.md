@@ -33,6 +33,7 @@ const client = new AutosignlyClient(
 );
 
 const credentials = await client.describeCredentials();
+console.log(credentials.companyName); // "ACME sp. z o.o."
 console.log(credentials.environmentType); // "PROD" or "SANDBOX"
 ```
 

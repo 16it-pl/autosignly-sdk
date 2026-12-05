@@ -127,6 +127,11 @@ components:
         companyId:
           description: Company the key belongs to. Null when the pair is invalid.
           type: string
+        companyName:
+          description: Name of the company the key belongs to. Null when the pair is invalid or the name is unavailable.
+          examples:
+          - ACME sp. z o.o.
+          type: string
         environmentId:
           description: Environment the key operates on. Null when the pair is invalid.
           type: string
@@ -1289,8 +1294,9 @@ paths:
       - Public API – document signing
   /api/publics/v1/credentials:
     get:
-      description: 'Reports whether the key and secret are valid and which environment they operate on. Use it to confirm
-        a client is pointed at a sandbox rather than at production.
+      description: 'Reports whether the key and secret are valid, which company they belong to and which environment they
+        operate on. Use it to confirm a client is pointed at a sandbox rather than at production, or to show which company
+        an integration is connected to.
 
 
         Invalid credentials return `200` with `valid=false` - this endpoint never answers with `401` for a rejected key, so
@@ -1469,7 +1475,10 @@ paths:
 
             - File failed antivirus scan
 
-            - Blank documentName
+            - The PDF carries an electronic signature that cannot be read or no longer matches its content (`SIGNED_PDF_INTEGRITY_FAILED`)
+
+            - Blank documentName, or documentName longer than 255 characters after trimming and removing HTML (`INVALID_FORM`,
+            field error on `documentName`)
 
             - Required billing service is not active, insufficient funds, or company is blocked
 
@@ -1595,7 +1604,15 @@ paths:
 
             - File failed antivirus scan
 
-            - Blank documentName
+            - The PDF carries an electronic signature that cannot be read or no longer matches its content (`SIGNED_PDF_INTEGRITY_FAILED`)
+
+            - The PDF is already signed and `signatureMode` is SIGNATURES_CARD; adding the card would invalidate its signature
+            (`SIGNED_PDF_MODIFICATION_NOT_ALLOWED`)
+
+            - The PDF together with the signature card exceeds the maximum size accepted for signing (`DOCUMENT_SIZE_LIMIT_EXCEEDED`)
+
+            - Blank documentName, or documentName longer than 255 characters after trimming and removing HTML (`INVALID_FORM`,
+            field error on `documentName`)
 
             - Empty signers list
 
@@ -1770,6 +1787,8 @@ paths:
 
             - Unsupported format, or a password protected PDF
 
+            - The PDF carries an electronic signature that cannot be read or no longer matches its content (`SIGNED_PDF_INTEGRITY_FAILED`)
+
             - Empty file
 
             - File, count or total size limit exceeded
@@ -1918,9 +1937,12 @@ paths:
           description: "        Invalid request. Possible reasons:\n        - Document is not in GENERATED or SIGNERS_ASSIGNED\
             \ status\n        - Status GENERATED: `signers` is empty or missing\n        - Status SIGNERS_ASSIGNED: `signers`\
             \ provided (signers are already set in the document)\n        - `signatureType` not provided\n- Bean-validation\
-            \ failure on signer fields (blank name/email, invalid country code, order < 1, etc.)\n- Required billing service\
-            \ is not active, insufficient funds, or company is blocked\n- Idempotency-Key does not match the expected format\
-            \ (1-255 chars, `[A-Za-z0-9._:-]`)\n"
+            \ failure on signer fields (blank name/email, invalid country code, order < 1, etc.)\n- The document is an already\
+            \ signed PDF and has attachments or `signatureMode` is SIGNATURES_CARD; adding pages would invalidate its signature\
+            \ (`SIGNED_PDF_MODIFICATION_NOT_ALLOWED`)\n- The document, together with its attachments or signature card, exceeds\
+            \ the maximum size accepted for signing (`DOCUMENT_SIZE_LIMIT_EXCEEDED`)\n- Required billing service is not active,\
+            \ insufficient funds, or company is blocked\n- Idempotency-Key does not match the expected format (1-255 chars,\
+            \ `[A-Za-z0-9._:-]`)\n"
         '401':
           description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
         '403':
@@ -2132,6 +2154,8 @@ paths:
       responses:
         '204':
           description: Party deleted
+        '400':
+          description: 'The party cannot be deleted, e.g. it has representatives (`errorType`: `SUPPLIER_HAS_REPRESENTATIVES`)'
         '401':
           description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
         '404':
@@ -2175,8 +2199,11 @@ paths:
       tags:
       - Public API – parties
     put:
-      description: Replaces the party data. Every field is taken from the request, so send the complete party, not only what
+      description: 'Replaces the party data. Every field is taken from the request, so send the complete party, not only what
         changed.
+
+
+        The party `type` (`COMPANY` or `PERSON`) is fixed when the party is created.'
       parameters:
       - description: Party identifier
         in: path
@@ -2210,7 +2237,7 @@ paths:
                 $ref: '#/components/schemas/Party'
           description: Party replaced
         '400':
-          description: Invalid party data
+          description: 'Invalid party data, or the request changes the party `type` (`errorType`: `SUPPLIER_TYPE_CHANGE_NOT_ALLOWED`)'
         '401':
           description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
         '404':

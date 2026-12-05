@@ -111,6 +111,8 @@ export interface Signer {
 export interface Credentials {
   valid: boolean;
   companyId?: string;
+  /** Name of the company the key belongs to. Missing when the pair is invalid or the name is unavailable. */
+  companyName?: string;
   environmentId?: string;
   /** "PROD" or "SANDBOX". */
   environmentType?: string;
@@ -563,6 +565,7 @@ export function toCredentials(payload: Json): Credentials {
   return {
     valid: Boolean(payload.valid),
     companyId: str(payload.companyId),
+    companyName: str(payload.companyName),
     environmentId: str(payload.environmentId),
     environmentType: str(payload.environmentType),
   };
