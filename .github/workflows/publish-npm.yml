@@ -118,10 +118,12 @@ jobs:
           # --no-git-tag-version: the tag is created below with the package
           # prefix, since this repository releases several packages.
           npm version "$release" --no-git-tag-version
+          npm run --if-present sync-version
           git commit -am "release: $(node -p "require('./package.json').name") ${release}"
           git tag -a "${tag}" -m "${tag}"
 
           npm version "$next" --no-git-tag-version
+          npm run --if-present sync-version
           git commit -am "chore: start ${next} [skip ci]"
 
           git push origin "HEAD:${GITHUB_REF_NAME}" --follow-tags
