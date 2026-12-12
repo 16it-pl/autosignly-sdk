@@ -34,6 +34,7 @@ const client = new AutosignlyClient(
 
 const credentials = await client.describeCredentials();
 console.log(credentials.environmentType); // "PROD" or "SANDBOX"
+console.log(credentials.companyName); // "ACME sp. z o.o."
 ```
 
 Checking this before the first call is worth the round trip: it is the only way

@@ -24,6 +24,9 @@ export async function login(apiUrl: string): Promise<void> {
 
   console.log("");
   console.log(`Signed in to ${credentials.environmentType} environment ${credentials.environmentId}`);
+  if (credentials.companyName) {
+    console.log(`Company ${credentials.companyName}`);
+  }
   console.log(`Saved to ${path}`);
   if (credentials.environmentType === "PROD") {
     console.log("");

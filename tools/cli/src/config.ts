@@ -12,6 +12,7 @@ export interface ListenOptions {
 export interface Credentials {
   valid: boolean;
   companyId: string | null;
+  companyName?: string | null;
   environmentId: string | null;
   environmentType: "PROD" | "SANDBOX" | null;
 }

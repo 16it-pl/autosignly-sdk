@@ -56,7 +56,8 @@ public final class Models {
 
     /** Which company and environment a key and secret pair resolves to. */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Credentials(boolean valid, String companyId, String environmentId, String environmentType) {}
+    public record Credentials(
+            boolean valid, String companyId, String environmentId, String environmentType, String companyName) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Tag(String id, String name, String color) {}

@@ -34,6 +34,7 @@ var client = AutosignlyClient.of(System.getenv("AUTOSIGNLY_API_KEY"),
 
 var credentials = client.describeCredentials();
 System.out.println(credentials.environmentType());  // "PROD" or "SANDBOX"
+System.out.println(credentials.companyName());      // "ACME sp. z o.o."
 ```
 
 Checking this before the first call is worth the round trip: it is the only way

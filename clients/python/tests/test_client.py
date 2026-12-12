@@ -41,6 +41,7 @@ def test_describe_credentials_reports_the_environment():
             json={
                 "valid": True,
                 "companyId": "co-1",
+                "companyName": "ACME sp. z o.o.",
                 "environmentId": "env-1",
                 "environmentType": "SANDBOX",
             },
@@ -53,6 +54,7 @@ def test_describe_credentials_reports_the_environment():
     assert credentials.valid is True
     assert credentials.company_id == "co-1"
     assert credentials.environment_type == "SANDBOX"
+    assert credentials.company_name == "ACME sp. z o.o."
 
 
 def test_sends_credentials_as_headers():

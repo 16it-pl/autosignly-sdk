@@ -122,6 +122,7 @@ class Credentials:
     company_id: str | None = None
     environment_id: str | None = None
     environment_type: str | None = None
+    company_name: str | None = None
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> "Credentials":
@@ -130,6 +131,7 @@ class Credentials:
             company_id=payload.get("companyId"),
             environment_id=payload.get("environmentId"),
             environment_type=payload.get("environmentType"),
+            company_name=payload.get("companyName"),
         )
 
 

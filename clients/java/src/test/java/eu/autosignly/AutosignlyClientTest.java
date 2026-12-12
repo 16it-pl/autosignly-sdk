@@ -97,13 +97,14 @@ class AutosignlyClientTest {
 
     @Test
     void describeCredentialsReportsTheEnvironment() {
-        answer(200, "{\"valid\":true,\"companyId\":\"co-1\",\"environmentId\":\"env-1\",\"environmentType\":\"SANDBOX\"}");
+        answer(200, "{\"valid\":true,\"companyId\":\"co-1\",\"companyName\":\"ACME sp. z o.o.\",\"environmentId\":\"env-1\",\"environmentType\":\"SANDBOX\"}");
 
         var credentials = client.describeCredentials();
 
         assertThat(calls.get(0).path()).endsWith("/credentials");
         assertThat(credentials.companyId()).isEqualTo("co-1");
         assertThat(credentials.environmentType()).isEqualTo("SANDBOX");
+        assertThat(credentials.companyName()).isEqualTo("ACME sp. z o.o.");
     }
 
     @Test

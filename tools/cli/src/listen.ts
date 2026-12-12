@@ -146,7 +146,7 @@ function report(eventType: string, status: number, tookMs: number): void {
 }
 
 function announce(credentials: Credentials, options: ListenOptions): void {
-  console.log(`Company     ${credentials.companyId}`);
+  console.log(`Company     ${credentials.companyName ?? credentials.companyId}`);
   console.log(`Environment ${credentials.environmentId} (${credentials.environmentType})`);
   if (credentials.environmentType === "PROD") {
     console.log("");
