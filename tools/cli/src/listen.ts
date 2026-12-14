@@ -6,6 +6,7 @@ import {
   type ListenOptions,
   acknowledgementUrl,
   fetchCredentials,
+  listenTopic,
   normaliseForwardTarget,
   websocketUrl,
 } from "./config.js";
@@ -31,13 +32,10 @@ export async function listen(options: ListenOptions): Promise<void> {
   if (!credentials.valid) {
     throw new Error("The API key and secret were rejected");
   }
-  if (!credentials.environmentId) {
-    throw new Error("This API key has no environment assigned");
-  }
 
+  const destination = listenTopic(credentials);
   announce(credentials, options);
 
-  const destination = `/topic/webhooks/${credentials.environmentId}`;
   const target = normaliseForwardTarget(options.forwardTo);
 
   const client = new Client({
