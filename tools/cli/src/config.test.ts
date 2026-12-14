@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { acknowledgementUrl, normaliseForwardTarget, parse, publicApiUrl, websocketUrl } from "./config.js";
+import { acknowledgementUrl, listenTopic, normaliseForwardTarget, parse, publicApiUrl, websocketUrl } from "./config.js";
 
 test("builds public API paths under the versioned prefix", () => {
   assert.equal(
@@ -64,4 +64,25 @@ test("reads both --flag value and --flag=value", () => {
   assert.equal(flags.get("api-url"), "http://localhost:9692/api");
   assert.equal(flags.get("forward-to"), "http://x/y");
   assert.equal(flags.get("skip-verify"), true);
+});
+
+test("listens on the topic of the key's own company and environment", () => {
+  assert.equal(
+    listenTopic({ valid: true, companyId: "company-1", environmentId: "PROD", environmentType: "PROD" }),
+    "/topic/webhooks/company-1/PROD",
+  );
+});
+
+test("refuses to listen without a company", () => {
+  assert.throws(
+    () => listenTopic({ valid: true, companyId: null, environmentId: "PROD", environmentType: "PROD" }),
+    /company/,
+  );
+});
+
+test("refuses to listen without an environment", () => {
+  assert.throws(
+    () => listenTopic({ valid: true, companyId: "company-1", environmentId: null, environmentType: null }),
+    /environment/,
+  );
 });

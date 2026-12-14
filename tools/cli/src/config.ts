@@ -17,6 +17,16 @@ export interface Credentials {
   environmentType: "PROD" | "SANDBOX" | null;
 }
 
+export function listenTopic(credentials: Credentials): string {
+  if (!credentials.companyId) {
+    throw new Error("This API key has no company assigned");
+  }
+  if (!credentials.environmentId) {
+    throw new Error("This API key has no environment assigned");
+  }
+  return `/topic/webhooks/${credentials.companyId}/${credentials.environmentId}`;
+}
+
 export function publicApiUrl(apiUrl: string, path: string): string {
   return `${apiUrl.replace(/\/$/, "")}/publics/v1${path}`;
 }
