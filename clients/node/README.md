@@ -34,7 +34,7 @@ const client = new AutosignlyClient(
 
 const credentials = await client.describeCredentials();
 console.log(credentials.environmentType); // "PROD" or "SANDBOX"
-console.log(credentials.companyName); // "ACME sp. z o.o."
+console.log(credentials.companyName); // "Test Company"
 ```
 
 Checking this before the first call is worth the round trip: it is the only way
@@ -50,8 +50,8 @@ const documentId = await client.uploadAndSign({
   documentName: "Rental agreement 2026",
   fileName: "contract.pdf",
   signers: [
-    { firstName: "Anna", lastName: "Nowak", email: "anna@example.com", country: "PL", order: 1 },
-    { firstName: "Jan", lastName: "Kowalski", email: "jan@example.com", country: "PL", order: 2 },
+    { firstName: "Test", lastName: "Signer", email: "signer1@example.com", country: "PL", order: 1 },
+    { firstName: "Test", lastName: "Person", email: "signer2@example.com", country: "PL", order: 2 },
   ],
 });
 ```
@@ -167,6 +167,25 @@ than an error:
 const tagged = await client.listDocuments({ tagId: ["contracts", "2026"], status: "SIGNED" });
 ```
 
+The listing can also be narrowed to documents whose signing ended for a given reason, and sorted:
+
+```ts
+const expired = await client.listDocuments({
+  cancellationReason: "EXPIRED",
+  sort: "creationTimestamp,desc",
+});
+```
+
+## Deleting a document
+
+```ts
+await client.deleteDocument(documentId);
+```
+
+The document disappears from the listing and its signing links stop working. The data is kept for a
+short period and then removed permanently; deleting the same document again within that period
+succeeds as well. A document waiting for its USB seal is refused with a 400 until the seal finishes.
+
 ## Parties
 
 A party is the other side of a document — a business or a natural person the company signs with.
@@ -174,18 +193,18 @@ A party is the other side of a document — a business or a natural person the c
 ```ts
 import { PartyType } from "@16it/autosignly";
 
-const acme = await client.createParty({
+const testCompany = await client.createParty({
   type: PartyType.COMPANY,
-  name: "Acme Sp. z o.o.",
-  taxId: "5842831253",
-  email: "kontakt@acme.pl",
-  address: { street: "Marszalkowska", number: "12/34", postalCode: "00-001", city: "Warszawa", countryCode: "PL" },
+  name: "Test Company",
+  taxId: "1234567890",
+  email: "contact@example.com",
+  address: { street: "Test Street", number: "1/2", postalCode: "00-000", city: "Test City", countryCode: "PL" },
 });
 
-const page = await client.listParties({ name: "acme", type: PartyType.COMPANY });
+const page = await client.listParties({ name: "test", type: PartyType.COMPANY });
 
-await client.updateParty(acme.id!, { type: PartyType.COMPANY, name: "Acme Renamed", taxId: "5842831253" });
-await client.deleteParty(acme.id!);
+await client.updateParty(testCompany.id!, { type: PartyType.COMPANY, name: "Test Company Renamed", taxId: "1234567890" });
+await client.deleteParty(testCompany.id!);
 ```
 
 A `COMPANY` needs a `taxId` and an `address`; a `PERSON` needs a `firstname` and an `email`. A
@@ -198,6 +217,36 @@ than deduplicated, so look the party up before retrying a failed create.
 Parties belong to the environment of the key that created them: a sandbox key never sees a
 production party. Listing has no `sort` — the searchable fields are stored encrypted, so the
 server cannot order by them.
+
+## Acting for your clients
+
+If you serve other companies, add each one as an API client and act on its data with your own key.
+Keys, rate limits, webhooks and billing stay yours.
+
+```ts
+const testCompany = await client.createClient({ nip: "1234567890", name: "Test Company" });
+
+const testCompanyClient = client.forClient(testCompany.id);
+await testCompanyClient.uploadAndSign({ pdf, documentName: "Contract", signers });
+
+for await (const existing of client.iterClients({ sort: "name,asc" })) {
+  console.log(existing.id, existing.name);
+}
+
+await client.deleteClient(testCompany.id);
+```
+
+`createClient` takes an optional `country`, an ISO code; it is `PL` when left out.
+Clients belong to the environment of the key, and both the tax id and the name have to be unique
+among them.
+
+`forClient` returns a second client that sends the `Vendor-Client` header with every call and
+leaves the original untouched. An id that is not one of your clients answers with
+`NotFoundError`. Managing clients, webhooks and `validateCredentials` works only on
+the original client: the API refuses the header there with a 400.
+
+Deleting a client removes its documents permanently after three days. Signatures already in progress
+can still be completed.
 
 ## Webhooks
 
@@ -254,6 +303,9 @@ Four event types, all naming the document in `documentId`:
 
 `cancellationReason` is `REJECTED_BY_SIGNER`, `EXPIRED` or `CANCELLED_BY_SENDER`.
 `signerId` is null when the sender cancelled the process.
+
+Events about a document of one of your API clients arrive at your own webhook with `clientId` set to
+that client and `companyId` set to you. `clientId` is absent for your own documents.
 
 `DOCUMENT_ALL_SIGNATURES_DONE` arrives after finalization, not when the last
 signature lands, so the file behind `fileUrl` is the final one by the time you

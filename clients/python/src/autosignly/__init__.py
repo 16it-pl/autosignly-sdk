@@ -6,8 +6,8 @@
         result = client.upload_and_sign(
             pdf=open("contract.pdf", "rb").read(),
             document_name="Contract",
-            signers=[Signer(first_name="Anna", last_name="Nowak",
-                            email="anna@example.com", country="PL")],
+            signers=[Signer(first_name="Test", last_name="Signer",
+                            email="signer1@example.com", country="PL")],
         )
         print(result.document_id)
 """
@@ -28,6 +28,7 @@ from .errors import (
 )
 from .models import (
     AllowedSignatureType,
+    ApiClient,
     Attachment,
     AttachmentFormat,
     AttachmentStatus,
@@ -80,6 +81,7 @@ __all__ = [
     "ServerError",
     "ValidationError",
     "AllowedSignatureType",
+    "ApiClient",
     "Attachment",
     "AttachmentFormat",
     "AttachmentStatus",

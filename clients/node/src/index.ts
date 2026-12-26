@@ -7,13 +7,14 @@
  *     const documentId = await client.uploadAndSign({
  *       pdf: await readFile("contract.pdf"),
  *       documentName: "Contract",
- *       signers: [{ firstName: "Anna", lastName: "Nowak", email: "anna@example.com", country: "PL" }],
+ *       signers: [{ firstName: "Test", lastName: "Signer", email: "signer1@example.com", country: "PL" }],
  *     });
  */
 
 export { AutosignlyClient, PRODUCTION_BASE_URL } from "./client.js";
 export type {
   ClientOptions,
+  ListClientsOptions,
   ListDocumentsOptions,
   SendForSigningOptions,
   UploadAndSignOptions,
@@ -45,6 +46,8 @@ export {
 } from "./models.js";
 export type {
   AllowedSignatureType,
+  ApiClient,
+  ApiClientRequest,
   Attachment,
   Credentials,
   Document,

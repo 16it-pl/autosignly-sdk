@@ -7,6 +7,7 @@
  * the values known at the time of release, for convenience and autocompletion.
  */
 
+/** Legal strength of a signature. */
 export const SignatureType = {
   /** Qualified — the strongest, backed by a qualified certificate. */
   QES: "QES",
@@ -16,12 +17,19 @@ export const SignatureType = {
   SES: "SES",
 } as const;
 
+/** How an advanced signature verifies the signer's identity. */
 export const VerificationMethod = {
+  /** A one-time code sent to the phone number of the signer. */
   SMS: "SMS",
   /** Bank or national identity provider. */
   WK: "WK",
+  /** A key held on the registered mobile device of the signer. */
+  BIOMETRIC: "BIOMETRIC",
+  /** A WebAuthn authenticator of the browser device: Face ID, fingerprint or PIN. */
+  WEBAUTHN: "WEBAUTHN",
 } as const;
 
+/** Where signatures are placed on the document. */
 export const SignatureMode = {
   /** The signer places a visual stamp on the document. */
   STAMP: "STAMP",
@@ -29,33 +37,59 @@ export const SignatureMode = {
   SIGNATURES_CARD: "SIGNATURES_CARD",
 } as const;
 
+/** Which environment a key and secret pair belongs to. */
 export const EnvironmentType = {
   PROD: "PROD",
   SANDBOX: "SANDBOX",
 } as const;
 
+/** Whether a document still needs signatures. */
 export const SigningMode = {
   REQUIRES_SIGNATURE: "REQUIRES_SIGNATURE",
   ALREADY_SIGNED: "ALREADY_SIGNED",
   NO_SIGNATURE: "NO_SIGNATURE",
+  NO_SIGNATURE_REQUIRED: "NO_SIGNATURE_REQUIRED",
 } as const;
 
+/** Lifecycle of a document. */
 export const DocumentStatus = {
+  /** Created, signers not yet assigned. */
   GENERATED: "GENERATED",
+  /** Signers assigned, nothing sent yet. */
   SIGNERS_ASSIGNED: "SIGNERS_ASSIGNED",
+  /** The initial USB seal is in progress; invitations have not gone out yet. */
+  AWAITING_INITIAL_USB_SIGN: "AWAITING_INITIAL_USB_SIGN",
+  /** The initial seal failed and is retried automatically every hour, for up to 12 hours. */
+  NEED_RETRY_USB_INITIAL: "NEED_RETRY_USB_INITIAL",
+  /** The initial seal ran out of retries and waits for a manual one. */
+  USB_SIGN_INITIAL_FAILED: "USB_SIGN_INITIAL_FAILED",
+  /** Invitations sent, nobody has signed yet. */
   WAITING_FOR_SIGNATURE: "WAITING_FOR_SIGNATURE",
+  /** At least one signer has signed. */
   SIGNING_IN_PROGRESS: "SIGNING_IN_PROGRESS",
+  /** The final USB seal is in progress. */
+  AWAITING_FINAL_USB_SIGN: "AWAITING_FINAL_USB_SIGN",
+  /** The final seal failed and is retried automatically every hour, for up to 12 hours. */
+  NEED_RETRY_USB_FINALIZE: "NEED_RETRY_USB_FINALIZE",
+  /** The final seal ran out of retries and waits for a manual one. */
+  USB_SIGN_FINAL_FAILED: "USB_SIGN_FINAL_FAILED",
   /** Every signature is in and the closing seal has been applied. */
   SIGNED: "SIGNED",
+  /** Ended for good: a refusal, an expired link, or a cancellation after a signature. */
   CANCELLED: "CANCELLED",
+  /** Cancelled by the sender before any signature; can be restored to GENERATED. */
+  CANCELLED_REMOVABLE: "CANCELLED_REMOVABLE",
 } as const;
 
+/** Format of an attached file, detected from its content. */
 export const AttachmentFormat = {
   PDF: "PDF",
   JPEG: "JPEG",
   PNG: "PNG",
+  HEIC: "HEIC",
 } as const;
 
+/** Whether an attachment is ready to be merged into the document. */
 export const AttachmentStatus = {
   /** Converted to PDF and ready to be merged. */
   READY: "READY",
@@ -63,16 +97,22 @@ export const AttachmentStatus = {
   FAILED: "FAILED",
 } as const;
 
+/** State of a signing request or of one signer within it. */
 export const SigningStatus = {
   SENT: "SENT",
   AWAITING_SIGNATURE: "AWAITING_SIGNATURE",
+  PENDING: "PENDING",
   SIGNED: "SIGNED",
   REJECTED: "REJECTED",
 } as const;
 
+/** Why signing ended when the document is cancelled. */
 export const CancellationReason = {
+  /** A signer refused to sign. */
   REJECTED_BY_SIGNER: "REJECTED_BY_SIGNER",
+  /** The link of the current signer expired before they signed. */
   EXPIRED: "EXPIRED",
+  /** The sender cancelled the signing. */
   CANCELLED_BY_SENDER: "CANCELLED_BY_SENDER",
 } as const;
 
@@ -97,7 +137,7 @@ export interface Signer {
   email: string;
   /** ISO 3166-1 alpha-2, e.g. "PL". Decides the applicable signature policy. */
   country: string;
-  /** E.164, e.g. "+48123456789". Required for AES with SMS verification. */
+  /** E.164, e.g. "+48000000000". Required for AES with SMS verification. */
   phoneNumber?: string;
   /** BCP 47 tag for the signing UI shown to this signer. */
   locale?: string;
@@ -116,8 +156,37 @@ export interface Credentials {
   environmentId?: string;
   /** "PROD" or "SANDBOX". */
   environmentType?: string;
+  /** Set when called through `forClient`, absent otherwise. */
+  clientId?: string;
 }
 
+/** An API client of your company: another business whose data you act on. */
+export interface ApiClient {
+  /** Pass it to `forClient` to act on the data of this client. */
+  id: string;
+  name: string;
+  /** Tax number without separators and without the country prefix. */
+  nip?: string;
+  /** Tax number as it was written. */
+  displayTaxId?: string;
+  /** ISO 3166-1 alpha-2, e.g. "PL". */
+  country?: string;
+}
+
+/** An API client to create. */
+export interface ApiClientRequest {
+  /**
+   * Tax number. A Polish one is checked against the NIP checksum; separators and
+   * the PL prefix are accepted.
+   */
+  nip: string;
+  /** Up to 255 characters, unique among your API clients. */
+  name: string;
+  /** ISO 3166-1 alpha-2, e.g. "PL". PL when omitted. */
+  country?: string;
+}
+
+/** A label from the company tag pool. */
 export interface Tag {
   id: string;
   name: string;
@@ -219,6 +288,10 @@ export interface SignerDetails {
    * you whether everyone is done, not who.
    */
   signedAt?: string;
+  /** When this signer refused to sign, if they did. */
+  rejectedAt?: string;
+  /** Comment left with the refusal, if any. */
+  rejectionReason?: string;
 }
 
 /**
@@ -259,6 +332,10 @@ export interface Document {
   signers: SignerDetails[];
   tags: Tag[];
   fileUrl?: string;
+  /** When `fileUrl` stops working, in UTC. Absent when there is no link. */
+  fileUrlExpiresAt?: string;
+  /** Why signing ended. Absent unless the document is cancelled. */
+  cancellationReason?: string;
 }
 
 /** One signature type a signer from a given country may be asked for. */
@@ -316,6 +393,8 @@ export interface DocumentSummary {
   signingMode?: string;
   createdAt?: string;
   tags: Tag[];
+  /** Why signing ended. Absent unless the document is cancelled. */
+  cancellationReason?: string;
 }
 
 /** One page of a listing. */
@@ -334,58 +413,75 @@ export interface SigningRequestResult {
   signers: SignerStatus[];
 }
 
+/** One signer has signed. */
 export interface DocumentSignedPayload {
   documentId: string;
   signerId?: string;
   email?: string;
 }
 
+/** Every signature has been collected. */
 export interface DocumentAllSignaturesDonePayload {
   documentId: string;
 }
 
+/** Signing ended without a complete set of signatures. */
 export interface DocumentCancelledPayload {
   documentId: string;
   cancellationReason?: string;
+  /** The signer who refused or whose link expired. Absent when the sender cancelled. */
   signerId?: string;
   cancelledAt?: string;
 }
 
+/** A cancelled document was restored. */
 export interface DocumentRestoredPayload {
   documentId: string;
   restoredAt?: string;
 }
 
+/** Delivery body for DOCUMENT_SIGNED. */
 export interface DocumentSignedWebhook {
   eventId: string;
   companyId?: string;
   eventType?: string;
   payload?: DocumentSignedPayload;
   companyApiId?: string;
+  /** The API client the event concerns; `companyId` is then the vendor. Absent for your own documents. */
+  clientId?: string;
 }
 
+/** Delivery body for DOCUMENT_ALL_SIGNATURES_DONE. */
 export interface DocumentAllSignaturesDoneWebhook {
   eventId: string;
   companyId?: string;
   eventType?: string;
   payload?: DocumentAllSignaturesDonePayload;
   companyApiId?: string;
+  /** The API client the event concerns; `companyId` is then the vendor. Absent for your own documents. */
+  clientId?: string;
 }
 
+/** Delivery body for DOCUMENT_CANCELLED. */
 export interface DocumentCancelledWebhook {
   eventId: string;
   companyId?: string;
   eventType?: string;
   payload?: DocumentCancelledPayload;
   companyApiId?: string;
+  /** The API client the event concerns; `companyId` is then the vendor. Absent for your own documents. */
+  clientId?: string;
 }
 
+/** Delivery body for DOCUMENT_RESTORED. */
 export interface DocumentRestoredWebhook {
   eventId: string;
   companyId?: string;
   eventType?: string;
   payload?: DocumentRestoredPayload;
   companyApiId?: string;
+  /** The API client the event concerns; `companyId` is then the vendor. Absent for your own documents. */
+  clientId?: string;
 }
 
 type Json = Record<string, unknown>;
@@ -486,6 +582,8 @@ export function toSignerDetails(payload: Json): SignerDetails {
       typeof payload.signingOrder === "number" ? payload.signingOrder : undefined,
     sandboxSignUrl: str(payload.sandboxSignUrl),
     signedAt: str(payload.signedAt),
+    rejectedAt: str(payload.rejectedAt),
+    rejectionReason: str(payload.rejectionReason),
   };
 }
 
@@ -547,6 +645,8 @@ export function toDocument(payload: Json): Document {
     signers: list(payload.signerResponses).map(toSignerDetails),
     tags: list(payload.tags).map(toTag),
     fileUrl: str(payload.fileUrl),
+    fileUrlExpiresAt: str(payload.fileUrlExpiresAt),
+    cancellationReason: str(payload.cancellationReason),
   };
 }
 
@@ -558,6 +658,7 @@ export function toDocumentSummary(payload: Json): DocumentSummary {
     signingMode: str(payload.signingMode),
     createdAt: str(payload.createdAt),
     tags: list(payload.tags).map(toTag),
+    cancellationReason: str(payload.cancellationReason),
   };
 }
 
@@ -568,7 +669,24 @@ export function toCredentials(payload: Json): Credentials {
     companyName: str(payload.companyName),
     environmentId: str(payload.environmentId),
     environmentType: str(payload.environmentType),
+    clientId: str(payload.clientId),
   };
+}
+
+export function toApiClient(payload: Json): ApiClient {
+  return {
+    id: String(payload.id ?? ""),
+    name: String(payload.name ?? ""),
+    nip: str(payload.nip),
+    displayTaxId: str(payload.displayTaxId),
+    country: str(payload.country),
+  };
+}
+
+export function apiClientToPayload(request: ApiClientRequest): Json {
+  const payload: Json = { nip: request.nip, name: request.name };
+  if (request.country !== undefined) payload.country = request.country;
+  return payload;
 }
 
 export function toSigningRequestResult(payload: Json): SigningRequestResult {
@@ -616,6 +734,7 @@ function toWebhookEnvelope<T>(
   eventType?: string;
   payload?: T;
   companyApiId?: string;
+  clientId?: string;
 } {
   const nested = payload.payload;
   return {
@@ -624,6 +743,7 @@ function toWebhookEnvelope<T>(
     eventType: str(payload.eventType),
     payload: nested && typeof nested === "object" ? inner(nested as Json) : undefined,
     companyApiId: str(payload.companyApiId),
+    clientId: str(payload.clientId),
   };
 }
 

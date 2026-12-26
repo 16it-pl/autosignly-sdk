@@ -70,7 +70,7 @@ test("invalid credentials do not throw", async () => {
 
 test("describeCredentials reports the environment", async () => {
   const { client, calls } = buildClient(() =>
-    json({ valid: true, companyId: "co-1", companyName: "ACME sp. z o.o.", environmentId: "env-1", environmentType: "SANDBOX" }),
+    json({ valid: true, companyId: "co-1", companyName: "Test Company", environmentId: "env-1", environmentType: "SANDBOX" }),
   );
 
   const credentials = await client.describeCredentials();
@@ -78,7 +78,7 @@ test("describeCredentials reports the environment", async () => {
   assert.equal(calls[0].url, "https://api.test/api/publics/v1/credentials");
   assert.equal(credentials.companyId, "co-1");
   assert.equal(credentials.environmentType, "SANDBOX");
-  assert.equal(credentials.companyName, "ACME sp. z o.o.");
+  assert.equal(credentials.companyName, "Test Company");
 });
 
 test("listDocuments parses the page and sends the filters", async () => {
@@ -141,14 +141,14 @@ test("getDocument parses signers and the file link", async () => {
       id: "d-1",
       status: "SIGNED",
       fileUrl: "https://files.test/d-1.pdf",
-      signerResponses: [{ email: "anna@example.com", signingOrder: 1, country: "PL" }],
+      signerResponses: [{ email: "signer1@example.com", signingOrder: 1, country: "PL" }],
     }),
   );
 
   const document = await client.getDocument("d-1");
 
   assert.equal(document.fileUrl, "https://files.test/d-1.pdf");
-  assert.equal(document.signers[0].email, "anna@example.com");
+  assert.equal(document.signers[0].email, "signer1@example.com");
   assert.equal(document.signers[0].signingOrder, 1);
 });
 
@@ -160,8 +160,8 @@ test("getDocument reports which signers have already signed", async () => {
       id: "d-1",
       status: "SIGNING_IN_PROGRESS",
       signerResponses: [
-        { email: "anna@example.com", signingOrder: 1, signedAt: "2026-05-06T09:31:14Z" },
-        { email: "jan@example.com", signingOrder: 2 },
+        { email: "signer1@example.com", signingOrder: 1, signedAt: "2026-05-06T09:31:14Z" },
+        { email: "signer2@example.com", signingOrder: 2 },
       ],
     }),
   );
@@ -180,14 +180,14 @@ test("sendForSigning returns the signing link of the first signer", async () => 
       documentId: "d-1",
       status: "WAITING_FOR_SIGNATURE",
       signers: [
-        { email: "anna@example.com", status: "AWAITING_SIGNATURE", sandboxSignUrl: "https://sign.test/a", expiresAt: "2026-09-01T10:00:00Z" },
-        { email: "jan@example.com", status: "SENT" },
+        { email: "signer1@example.com", status: "AWAITING_SIGNATURE", sandboxSignUrl: "https://sign.test/a", expiresAt: "2026-09-01T10:00:00Z" },
+        { email: "signer2@example.com", status: "SENT" },
       ],
     }),
   );
 
   const result = await client.sendForSigning("d-1", {
-    signers: [{ firstName: "Anna", lastName: "Nowak", email: "anna@example.com", country: "PL" }],
+    signers: [{ firstName: "Test", lastName: "Signer", email: "signer1@example.com", country: "PL" }],
   });
 
   assert.equal(result.signers[0].sandboxSignUrl, "https://sign.test/a");
@@ -235,7 +235,7 @@ test("uploadAndSign posts the pdf and the request as multipart", async () => {
     fileName: "umowa.pdf",
     signatureType: "SES",
     signatureMode: "SIGNATURES_CARD",
-    signers: [{ firstName: "Anna", lastName: "Nowak", email: "a@example.com", country: "PL", order: 1 }],
+    signers: [{ firstName: "Test", lastName: "Signer", email: "a@example.com", country: "PL", order: 1 }],
   });
 
   assert.equal(result.documentId, "d-9");
@@ -404,13 +404,13 @@ test("a write carries an idempotency key, a read does not", async () => {
 });
 
 test("setDocumentTags replaces the whole set", async () => {
-  const { client, calls } = buildClient(() => json([{ id: "t-1", name: "CISO" }]));
+  const { client, calls } = buildClient(() => json([{ id: "t-1", name: "test-tag" }]));
 
-  const tags = await client.setDocumentTags("d-1", { names: ["CISO", "policy"] });
+  const tags = await client.setDocumentTags("d-1", { names: ["test-tag", "policy"] });
 
   assert.equal(calls[0].method, "PUT");
-  assert.deepEqual(JSON.parse(calls[0].body as string).names, ["CISO", "policy"]);
-  assert.equal(tags[0].name, "CISO");
+  assert.deepEqual(JSON.parse(calls[0].body as string).names, ["test-tag", "policy"]);
+  assert.equal(tags[0].name, "test-tag");
 });
 
 test("maps status codes onto typed errors", async () => {
@@ -473,16 +473,16 @@ test("reports an unreachable API as a connection error", async () => {
 const partyPayload = (overrides: Record<string, unknown> = {}) => ({
   id: "party-1",
   type: "COMPANY",
-  name: "Acme Sp. z o.o.",
-  taxId: "5842831253",
-  email: "kontakt@acme.pl",
-  phone: "+48500100200",
+  name: "Test Company",
+  taxId: "1234567890",
+  email: "contact@example.com",
+  phone: "+48000000000",
   createdAt: "2026-08-27T08:14:31Z",
   address: {
-    street: "Marszalkowska",
-    number: "12/34",
-    postalCode: "00-001",
-    city: "Warszawa",
+    street: "Test Street",
+    number: "1/2",
+    postalCode: "00-000",
+    city: "Test City",
     countryCode: "PL",
   },
   ...overrides,
@@ -496,17 +496,17 @@ test("listParties pages and filters", async () => {
     }),
   );
 
-  const page = await client.listParties({ name: "acme", type: "COMPANY", page: 1, size: 50 });
+  const page = await client.listParties({ name: "test", type: "COMPANY", page: 1, size: 50 });
 
   assert.ok(calls[0].url.startsWith(`${BASE}/publics/v1/parties?`));
   assert.ok(calls[0].url.includes("page=1"));
   assert.ok(calls[0].url.includes("size=50"));
-  assert.ok(calls[0].url.includes("name=acme"));
+  assert.ok(calls[0].url.includes("name=test"));
   assert.ok(calls[0].url.includes("type=COMPANY"));
   assert.equal(page.content.length, 1);
   assert.equal(page.totalPages, 3);
-  assert.equal(page.content[0].taxId, "5842831253");
-  assert.equal(page.content[0].address?.postalCode, "00-001");
+  assert.equal(page.content[0].taxId, "1234567890");
+  assert.equal(page.content[0].address?.postalCode, "00-000");
 });
 
 test("listParties without filters sends only paging", async () => {
@@ -520,14 +520,14 @@ test("listParties without filters sends only paging", async () => {
 
 test("getParty reads a person", async () => {
   const { client, calls } = buildClient(() =>
-    json(partyPayload({ id: "party-2", type: "PERSON", name: "Kowalski", firstname: "Jan", taxId: undefined, address: undefined })),
+    json(partyPayload({ id: "party-2", type: "PERSON", name: "Person", firstname: "Test", taxId: undefined, address: undefined })),
   );
 
   const party = await client.getParty("party-2");
 
   assert.equal(calls[0].url, `${BASE}/publics/v1/parties/party-2`);
   assert.equal(party.type, "PERSON");
-  assert.equal(party.firstname, "Jan");
+  assert.equal(party.firstname, "Test");
   assert.equal(party.taxId, undefined);
   assert.equal(party.address, undefined);
 });
@@ -543,14 +543,14 @@ test("createParty sends the API field names", async () => {
 
   const created = await client.createParty({
     type: "COMPANY",
-    name: "Acme Sp. z o.o.",
-    taxId: "5842831253",
-    email: "kontakt@acme.pl",
+    name: "Test Company",
+    taxId: "1234567890",
+    email: "contact@example.com",
     address: {
-      street: "Marszalkowska",
-      number: "12/34",
-      postalCode: "00-001",
-      city: "Warszawa",
+      street: "Test Street",
+      number: "1/2",
+      postalCode: "00-000",
+      city: "Test City",
       countryCode: "PL",
     },
   });
@@ -559,14 +559,14 @@ test("createParty sends the API field names", async () => {
   assert.equal(calls[0].url, `${BASE}/publics/v1/parties`);
   assert.deepEqual(JSON.parse(calls[0].body as string), {
     type: "COMPANY",
-    name: "Acme Sp. z o.o.",
-    taxId: "5842831253",
-    email: "kontakt@acme.pl",
+    name: "Test Company",
+    taxId: "1234567890",
+    email: "contact@example.com",
     address: {
-      street: "Marszalkowska",
-      number: "12/34",
-      postalCode: "00-001",
-      city: "Warszawa",
+      street: "Test Street",
+      number: "1/2",
+      postalCode: "00-000",
+      city: "Test City",
       countryCode: "PL",
     },
   });
@@ -578,34 +578,34 @@ test("createParty omits what was not set", async () => {
 
   await client.createParty({
     type: "PERSON",
-    name: "Kowalski",
-    firstname: "Jan",
-    email: "jan@example.com",
+    name: "Person",
+    firstname: "Test",
+    email: "signer2@example.com",
   });
 
   assert.deepEqual(JSON.parse(calls[0].body as string), {
     type: "PERSON",
-    name: "Kowalski",
-    firstname: "Jan",
-    email: "jan@example.com",
+    name: "Person",
+    firstname: "Test",
+    email: "signer2@example.com",
   });
 });
 
 test("updateParty replaces the whole party", async () => {
-  const { client, calls } = buildClient(() => json(partyPayload({ name: "Acme Renamed" })));
+  const { client, calls } = buildClient(() => json(partyPayload({ name: "Test Company Renamed" })));
 
   const updated = await client.updateParty("party-1", {
     type: "COMPANY",
-    name: "Acme Renamed",
-    taxId: "5842831253",
+    name: "Test Company Renamed",
+    taxId: "1234567890",
   });
 
   assert.equal(calls[0].method, "PUT");
   assert.equal(calls[0].url, `${BASE}/publics/v1/parties/party-1`);
   const body = JSON.parse(calls[0].body as string);
-  assert.equal(body.name, "Acme Renamed");
+  assert.equal(body.name, "Test Company Renamed");
   assert.equal(body.id, undefined);
-  assert.equal(updated.name, "Acme Renamed");
+  assert.equal(updated.name, "Test Company Renamed");
 });
 
 test("deleteParty resolves on 204", async () => {
@@ -700,4 +700,161 @@ test("getDocument exposes the sandbox signing link of each signer", async () => 
 
   assert.equal(document.signers[0].sandboxSignUrl, undefined);
   assert.equal(document.signers[1].sandboxSignUrl, "https://sign.example/b");
+});
+
+const API_CLIENT = {
+  id: "client-1",
+  name: "Test Company",
+  nip: "1234567890",
+  displayTaxId: "PL 123-456-78-90",
+  country: "PL",
+};
+
+test("createClient sends the tax id, the name and the country", async () => {
+  const { client, calls } = buildClient(() => json(API_CLIENT, 201));
+
+  const created = await client.createClient({
+    nip: "PL 123-456-78-90",
+    name: "Test Company",
+    country: "PL",
+  });
+
+  assert.equal(calls[0].method, "POST");
+  assert.equal(calls[0].url, "https://api.test/api/publics/v1/clients");
+  assert.deepEqual(JSON.parse(calls[0].body as string), {
+    nip: "PL 123-456-78-90",
+    name: "Test Company",
+    country: "PL",
+  });
+  assert.deepEqual(created, API_CLIENT);
+});
+
+test("createClient leaves the country out when it is not given", async () => {
+  const { client, calls } = buildClient(() => json(API_CLIENT, 201));
+
+  await client.createClient({ nip: "1234567890", name: "Test Company" });
+
+  assert.ok(!("country" in JSON.parse(calls[0].body as string)));
+});
+
+test("listClients sends the page and the sort", async () => {
+  const { client, calls } = buildClient(() =>
+    json({ content: [API_CLIENT], page: { number: 1, size: 5, totalElements: 6, totalPages: 2 } }),
+  );
+
+  const page = await client.listClients({ page: 1, size: 5, sort: "name,desc" });
+
+  const params = new URL(calls[0].url).searchParams;
+  assert.equal(params.get("page"), "1");
+  assert.equal(params.get("size"), "5");
+  assert.equal(params.get("sort"), "name,desc");
+  assert.deepEqual(page.content, [API_CLIENT]);
+  assert.equal(page.totalElements, 6);
+});
+
+test("iterClients walks every page", async () => {
+  const { client, calls } = buildClient((call) => {
+    const number = Number(new URL(call.url).searchParams.get("page"));
+    return json({
+      content: [{ id: `c-${number + 1}` }],
+      page: { number, size: 1, totalElements: 2, totalPages: 2 },
+    });
+  });
+
+  const ids: string[] = [];
+  for await (const found of client.iterClients({ size: 1 })) ids.push(found.id);
+
+  assert.deepEqual(ids, ["c-1", "c-2"]);
+  assert.equal(calls.length, 2);
+});
+
+test("deleteClient and deleteDocument issue a DELETE", async () => {
+  const { client, calls } = buildClient(() => new Response(null, { status: 204 }));
+
+  await client.deleteClient("client-1");
+  await client.deleteDocument("doc-1");
+
+  assert.deepEqual(
+    calls.map((call) => [call.method, new URL(call.url).pathname]),
+    [
+      ["DELETE", "/api/publics/v1/clients/client-1"],
+      ["DELETE", "/api/publics/v1/documents/doc-1"],
+    ],
+  );
+});
+
+test("forClient sends the Vendor-Client header and leaves the original alone", async () => {
+  const { client, calls } = buildClient(() =>
+    json({ valid: true, companyId: "vendor-1", clientId: "client-1" }),
+  );
+
+  const scoped = await client.forClient("client-1").describeCredentials();
+  await client.describeCredentials();
+
+  assert.equal(scoped.clientId, "client-1");
+  assert.equal(calls[0].headers.get("Vendor-Client"), "client-1");
+  assert.equal(calls[0].headers.get("X-API-KEY"), KEY);
+  assert.equal(calls[1].headers.get("Vendor-Client"), null);
+});
+
+test("forClient refuses an empty id", () => {
+  const { client } = buildClient(() => json({}));
+  assert.throws(() => client.forClient(""), TypeError);
+});
+
+test("an unknown vendor client is a not found with its error type", async () => {
+  const { client } = buildClient(() =>
+    json({ errorType: "VENDOR_CLIENT_NOT_FOUND", info: "Vendor client not found" }, 404),
+  );
+
+  await assert.rejects(
+    () => client.forClient("client-1").getDocument("doc-1"),
+    (error) => error instanceof NotFoundError && error.errorType === "VENDOR_CLIENT_NOT_FOUND",
+  );
+});
+
+test("listDocuments sends the cancellation reason and the sort", async () => {
+  const { client, calls } = buildClient(() =>
+    json({ content: [{ id: "d-1", cancellationReason: "EXPIRED" }] }),
+  );
+
+  const page = await client.listDocuments({
+    cancellationReason: "EXPIRED",
+    sort: "creationTimestamp,asc",
+  });
+
+  const params = new URL(calls[0].url).searchParams;
+  assert.equal(params.get("cancellationReason"), "EXPIRED");
+  assert.equal(params.get("sort"), "creationTimestamp,asc");
+  assert.equal(page.content[0].cancellationReason, "EXPIRED");
+});
+
+test("listTags sends the sort", async () => {
+  const { client, calls } = buildClient(() => json({ content: [] }));
+
+  await client.listTags({ name: "umow", sort: "name,desc" });
+
+  const params = new URL(calls[0].url).searchParams;
+  assert.equal(params.get("name"), "umow");
+  assert.equal(params.get("sort"), "name,desc");
+});
+
+test("getDocument reports the rejection and the link expiry", async () => {
+  const { client } = buildClient(() =>
+    json({
+      id: "d-1",
+      cancellationReason: "REJECTED_BY_SIGNER",
+      fileUrlExpiresAt: "2026-12-25T10:00:00Z",
+      signerResponses: [
+        { email: "a@b.test", rejectedAt: "2026-12-25T09:00:00Z", rejectionReason: "Wrong amount" },
+      ],
+    }),
+  );
+
+  const document = await client.getDocument("d-1");
+
+  assert.equal(document.cancellationReason, "REJECTED_BY_SIGNER");
+  assert.equal(document.fileUrlExpiresAt, "2026-12-25T10:00:00Z");
+  assert.equal(document.signers[0].rejectedAt, "2026-12-25T09:00:00Z");
+  assert.equal(document.signers[0].rejectionReason, "Wrong amount");
 });

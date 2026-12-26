@@ -25,7 +25,9 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.IntFunction;
 
+import eu.autosignly.Models.ApiClient;
 import eu.autosignly.Models.Attachment;
 import eu.autosignly.Models.Credentials;
 import eu.autosignly.Models.Document;
@@ -58,6 +60,8 @@ public final class AutosignlyClient {
     private static final String API_PREFIX = "/publics/v1";
     private static final String VERSION = readVersion();
 
+    private static final String VENDOR_CLIENT_HEADER = "Vendor-Client";
+
     private static final Set<Integer> RETRY_STATUSES = Set.of(429, 500, 502, 503, 504);
     private static final double MAX_RETRY_DELAY_SECONDS = 60;
     private static final Set<String> IDEMPOTENT_METHODS = Set.of("GET", "DELETE");
@@ -68,6 +72,7 @@ public final class AutosignlyClient {
     private final Duration timeout;
     private final int maxRetries;
     private final HttpClient http;
+    private final String vendorClientId;
     private final ObjectMapper mapper = new ObjectMapper();
 
     private AutosignlyClient(Builder builder) {
@@ -79,8 +84,20 @@ public final class AutosignlyClient {
         this.http = builder.http != null
                 ? builder.http
                 : HttpClient.newBuilder().connectTimeout(builder.timeout).build();
+        this.vendorClientId = null;
     }
 
+    private AutosignlyClient(AutosignlyClient source, String vendorClientId) {
+        this.baseUrl = source.baseUrl;
+        this.apiKey = source.apiKey;
+        this.apiSecret = source.apiSecret;
+        this.timeout = source.timeout;
+        this.maxRetries = source.maxRetries;
+        this.http = source.http;
+        this.vendorClientId = vendorClientId;
+    }
+
+    /** Start configuring a client for this key and secret pair. */
     public static Builder builder(String apiKey, String apiSecret) {
         return new Builder(apiKey, apiSecret);
     }
@@ -90,6 +107,7 @@ public final class AutosignlyClient {
         return builder(apiKey, apiSecret).build();
     }
 
+    /** Settings of a client. Only the key and the secret are required. */
     public static final class Builder {
         private final String apiKey;
         private final String apiSecret;
@@ -109,6 +127,7 @@ public final class AutosignlyClient {
         /** Point at another environment, for example a local instance. */
         public Builder baseUrl(String baseUrl) { this.baseUrl = baseUrl; return this; }
 
+        /** Time allowed for a single request. 30 seconds by default. */
         public Builder timeout(Duration timeout) { this.timeout = timeout; return this; }
 
         /** How many times to retry a failed request. Zero disables retrying. */
@@ -117,7 +136,91 @@ public final class AutosignlyClient {
         /** Supply your own HTTP client, for a proxy or a custom executor. */
         public Builder httpClient(HttpClient http) { this.http = http; return this; }
 
+        /** Create the client. */
         public AutosignlyClient build() { return new AutosignlyClient(this); }
+    }
+
+    // -- API clients ---------------------------------------------------------
+
+    /**
+     * A client that acts on the data of one of your API clients instead of your own.
+     *
+     * <p>Every call made through it carries the {@code Vendor-Client} header. Keys, rate
+     * limits, webhooks and billing stay yours. This instance is left unchanged, so both
+     * can be used side by side.
+     *
+     * <p>The API client has to belong to the environment of the key; an unknown one
+     * throws {@link AutosignlyException.NotFound} on the first call. API clients, webhooks
+     * and {@link #validateCredentials} are not available this way and are refused with a
+     * 400: call them on the original instance.
+     *
+     * @param clientId identifier returned by {@link #createClient} or {@link #listClients}
+     */
+    public AutosignlyClient forClient(String clientId) {
+        if (clientId == null || clientId.isBlank()) {
+            throw new IllegalArgumentException("clientId is required");
+        }
+        return new AutosignlyClient(this, clientId);
+    }
+
+    /** Add a Polish API client. See {@link #createClient(String, String, String)}. */
+    public ApiClient createClient(String nip, String name) {
+        return createClient(nip, name, null);
+    }
+
+    /**
+     * Add an API client of your company, in the environment of the key.
+     *
+     * <p>Pass the returned {@code id} to {@link #forClient} to act on its data. The tax
+     * number and the name must both be unique among your API clients; a repeated one is
+     * rejected with {@link AutosignlyException.Validation}, so this call is not safe to
+     * repeat blindly.
+     *
+     * @param nip     tax number. A Polish one is checked against the NIP checksum;
+     *                separators and the PL prefix are accepted
+     * @param name    name of the client, up to 255 characters
+     * @param country ISO 3166-1 alpha-2, e.g. "PL". Null means PL
+     */
+    public ApiClient createClient(String nip, String name, String country) {
+        ObjectNode body = mapper.createObjectNode().put("nip", nip).put("name", name);
+        if (country != null) {
+            body.put("country", country);
+        }
+        return read(request("POST", "/clients", body, null), ApiClient.class);
+    }
+
+    /** The first page of API clients, with the default size. */
+    public Page<ApiClient> listClients() {
+        return listClients(0, 20, null);
+    }
+
+    /**
+     * One page of the API clients of your company in this environment.
+     *
+     * @param page page number, starting at 0
+     * @param size how many to return on a page
+     * @param sort "name,asc" or "name,desc". Null leaves the order to the server
+     */
+    public Page<ApiClient> listClients(int page, int size, String sort) {
+        StringBuilder query = new StringBuilder("/clients?page=" + page + "&size=" + size);
+        appendParameter(query, "sort", sort);
+        return toPage(request("GET", query.toString(), null, null), ApiClient.class);
+    }
+
+    /** Walk every API client, page by page, fetching as the iterator advances. */
+    public Iterable<ApiClient> iterateClients(int size, String sort) {
+        return iteratePages(page -> listClients(page, size, sort));
+    }
+
+    /**
+     * Delete an API client together with its data.
+     *
+     * <p>You lose access to it within about 90 seconds. Its documents and files are
+     * removed permanently after 3 days; signatures already in progress can still be
+     * completed. An unknown client throws {@link AutosignlyException.NotFound}.
+     */
+    public void deleteClient(String clientId) {
+        request("DELETE", "/clients/" + clientId, null, null);
     }
 
     // -- credentials ---------------------------------------------------------
@@ -159,6 +262,22 @@ public final class AutosignlyClient {
      */
     public Page<DocumentSummary> listDocuments(
             int page, int size, List<String> statuses, List<String> tagIds) {
+        return listDocuments(page, size, statuses, tagIds, null, null);
+    }
+
+    /**
+     * One page of documents, with every filter available. Any of them may be null.
+     *
+     * @param page               page number, starting at 0
+     * @param size               how many to return on a page
+     * @param statuses           any of {@link Constants.DocumentStatus}
+     * @param tagIds             a document has to carry all of these tags
+     * @param cancellationReason one of {@link Constants.CancellationReason}
+     * @param sort               field and direction, e.g. "creationTimestamp,desc"
+     */
+    public Page<DocumentSummary> listDocuments(
+            int page, int size, List<String> statuses, List<String> tagIds,
+            String cancellationReason, String sort) {
         StringBuilder query = new StringBuilder("/documents?page=" + page + "&size=" + size);
         if (statuses != null) {
             for (String status : statuses) {
@@ -170,6 +289,8 @@ public final class AutosignlyClient {
                 query.append("&tagId=").append(URLEncoder.encode(tagId, StandardCharsets.UTF_8));
             }
         }
+        appendParameter(query, "cancellationReason", cancellationReason);
+        appendParameter(query, "sort", sort);
         return toPage(request("GET", query.toString(), null, null), DocumentSummary.class);
     }
 
@@ -216,28 +337,18 @@ public final class AutosignlyClient {
 
     /** Walk every document carrying all of the given tags, page by page. */
     public Iterable<DocumentSummary> iterateDocuments(int size, List<String> statuses, List<String> tagIds) {
-        return () -> new Iterator<>() {
-            private Page<DocumentSummary> current = listDocuments(0, size, statuses, tagIds);
-            private int index = 0;
+        return iterateDocuments(size, statuses, tagIds, null, null);
+    }
 
-            @Override
-            public boolean hasNext() {
-                if (index < current.content().size()) {
-                    return true;
-                }
-                if (!current.hasNext()) {
-                    return false;
-                }
-                current = listDocuments(current.number() + 1, size, statuses, tagIds);
-                index = 0;
-                return !current.content().isEmpty();
-            }
-
-            @Override
-            public DocumentSummary next() {
-                return current.content().get(index++);
-            }
-        };
+    /**
+     * Walk every document matching the filters, page by page.
+     *
+     * <p>The filters work as in
+     * {@link #listDocuments(int, int, List, List, String, String)}.
+     */
+    public Iterable<DocumentSummary> iterateDocuments(
+            int size, List<String> statuses, List<String> tagIds, String cancellationReason, String sort) {
+        return iteratePages(page -> listDocuments(page, size, statuses, tagIds, cancellationReason, sort));
     }
 
     /** Return one document with its signers and a fresh link to its file. */
@@ -285,6 +396,21 @@ public final class AutosignlyClient {
 
         JsonNode payload = request("POST", "/documents", null, new Multipart(boundary, multipart));
         return payload == null ? "" : payload.path("documentId").asText("");
+    }
+
+    /**
+     * Delete a document and invalidate its active signing links.
+     *
+     * <p>It disappears from the list and can no longer be fetched. The data is kept for a
+     * short period and then removed permanently; deleting it again within that period
+     * succeeds as well.
+     *
+     * <p>A document waiting for a USB seal is refused with
+     * {@link AutosignlyException.Validation} until the seal finishes. One that is unknown
+     * in this environment throws {@link AutosignlyException.PermissionDenied}.
+     */
+    public void deleteDocument(String documentId) {
+        request("DELETE", "/documents/" + documentId, null, null);
     }
 
     // -- attachments ---------------------------------------------------------
@@ -472,7 +598,22 @@ public final class AutosignlyClient {
 
     /** Return one page of the company tag pool for this environment. */
     public Page<Tag> listTags(int page, int size) {
-        return toPage(request("GET", "/tags?page=" + page + "&size=" + size, null, null), Tag.class);
+        return listTags(page, size, null, null);
+    }
+
+    /**
+     * One page of the company tag pool, narrowed by name.
+     *
+     * @param page page number, starting at 0
+     * @param size how many to return on a page
+     * @param name fragment of the tag name, case-insensitive. May be null
+     * @param sort field and direction, e.g. "name,asc". May be null
+     */
+    public Page<Tag> listTags(int page, int size, String name, String sort) {
+        StringBuilder query = new StringBuilder("/tags?page=" + page + "&size=" + size);
+        appendParameter(query, "name", name);
+        appendParameter(query, "sort", sort);
+        return toPage(request("GET", query.toString(), null, null), Tag.class);
     }
 
     /** Add a tag to the company pool, or return the existing one with that name. */
@@ -565,6 +706,10 @@ public final class AutosignlyClient {
                     .header("X-API-SECRET", apiSecret)
                     .header("Accept", "application/json")
                     .header("User-Agent", "autosignly-java/" + VERSION);
+
+            if (vendorClientId != null) {
+                builder.header(VENDOR_CLIENT_HEADER, vendorClientId);
+            }
 
             if (idempotencyKey != null) {
                 builder.header("Idempotency-Key", idempotencyKey);
@@ -703,6 +848,40 @@ public final class AutosignlyClient {
         };
     }
 
+    private static void appendParameter(StringBuilder query, String name, String value) {
+        if (value != null && !value.isBlank()) {
+            query.append('&').append(name).append('=').append(URLEncoder.encode(value, StandardCharsets.UTF_8));
+        }
+    }
+
+    private static <T> Iterable<T> iteratePages(IntFunction<Page<T>> fetchPage) {
+        return () -> new Iterator<>() {
+            private Page<T> current = fetchPage.apply(0);
+            private int index = 0;
+
+            @Override
+            public boolean hasNext() {
+                if (index < current.content().size()) {
+                    return true;
+                }
+                if (!current.hasNext()) {
+                    return false;
+                }
+                current = fetchPage.apply(current.number() + 1);
+                index = 0;
+                return !current.content().isEmpty();
+            }
+
+            @Override
+            public T next() {
+                if (!hasNext()) {
+                    throw new NoSuchElementException();
+                }
+                return current.content().get(index++);
+            }
+        };
+    }
+
     private <T> T read(JsonNode payload, Class<T> type) {
         return mapper.convertValue(payload == null ? mapper.createObjectNode() : payload, type);
     }
@@ -788,20 +967,24 @@ public final class AutosignlyClient {
             String initiatorEmail,
             String initiatorLocale) {
 
+        /** The signers alone; everything else is left to the server defaults. */
         public static SigningOptions of(List<Signer> signers) {
             return new SigningOptions(signers, null, null, null, null, null);
         }
 
+        /** A copy with this {@link Constants.SignatureType} and {@link Constants.SignatureMode}. */
         public SigningOptions withSignature(String signatureType, String signatureMode) {
             return new SigningOptions(signers, signatureType, signatureMode, verificationMethod,
                     initiatorEmail, initiatorLocale);
         }
 
+        /** A copy with this {@link Constants.VerificationMethod}, used by advanced signatures. */
         public SigningOptions withVerificationMethod(String verificationMethod) {
             return new SigningOptions(signers, signatureType, signatureMode, verificationMethod,
                     initiatorEmail, initiatorLocale);
         }
 
+        /** A copy naming the person who starts the signing, and their language. */
         public SigningOptions withInitiator(String email, String locale) {
             return new SigningOptions(signers, signatureType, signatureMode, verificationMethod, email, locale);
         }

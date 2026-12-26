@@ -121,9 +121,69 @@ components:
       - EXPIRED
       - CANCELLED_BY_SENDER
       type: string
+    ClientRequest:
+      description: API client to create.
+      properties:
+        country:
+          description: ISO 3166-1 alpha-2 code of the country of the client. PL when not sent.
+          examples:
+          - PL
+          pattern: ^[A-Za-z]{2}$
+          type: string
+        name:
+          description: Name of the client. Must be unique among your API clients.
+          examples:
+          - Acme Sp. z o.o.
+          maxLength: 255
+          pattern: \S
+          type: string
+        nip:
+          description: 'Tax identification number of the client as written, up to 50 characters. For a Polish client it is
+            the NIP, checked against its checksum; separators and the PL prefix are accepted. For a client from another country:
+            letters, digits, spaces, dots, dashes and slashes.'
+          examples:
+          - '5842831253'
+          pattern: \S
+          type: string
+      required:
+      - nip
+      - name
+      type: object
+    ClientResponse:
+      description: API client of your company.
+      properties:
+        country:
+          description: ISO 3166-1 alpha-2 code of the country of the client.
+          examples:
+          - PL
+          type: string
+        displayTaxId:
+          description: Tax identification number of the client as it was written.
+          examples:
+          - PL 584-283-12-53
+          type: string
+        id:
+          description: ID of the client. Send it in the `Vendor-Client` header to act on the client's data.
+          examples:
+          - 6f1c1c1e-0a52-4c57-9d0e-3f3b8a1f0a11
+          type: string
+        name:
+          description: Name of the client.
+          examples:
+          - Acme Sp. z o.o.
+          type: string
+        nip:
+          description: Tax identification number of the client without separators and without the country prefix.
+          examples:
+          - '5842831253'
+          type: string
+      type: object
     CredentialsResponse:
       description: Who the caller is and which environment the key belongs to.
       properties:
+        clientId:
+          description: ID of the API client named by the Vendor-Client header. Null when the header was not sent.
+          type: string
         companyId:
           description: Company the key belongs to. Null when the pair is invalid.
           type: string
@@ -159,6 +219,12 @@ components:
     DocumentAllSignaturesDoneWebhook:
       description: Delivery body for DOCUMENT_ALL_SIGNATURES_DONE. Every required signature on the document has been collected.
       properties:
+        clientId:
+          description: ID of the API client the event concerns. Sent only when the document belongs to one of the vendor's
+            API clients; in that case companyId is the vendor. Absent otherwise.
+          examples:
+          - 6f1c1c1e-0a52-4c57-9d0e-3f3b8a1f0a11
+          type: string
         companyApiId:
           description: Environment this event belongs to. Production is the literal PROD; a sandbox is a UUID. Serialized
             as companyApiId.
@@ -166,7 +232,7 @@ components:
           - PROD
           type: string
         companyId:
-          description: Company that owns the document.
+          description: 'Company the webhook belongs to: the document owner, or the vendor when clientId is present.'
           examples:
           - 7f3c1a2b-beef-4d5e-a6f7-123456789abc
           type: string
@@ -227,6 +293,12 @@ components:
     DocumentCancelledWebhook:
       description: Delivery body for DOCUMENT_CANCELLED. Signing ended without a complete set of signatures.
       properties:
+        clientId:
+          description: ID of the API client the event concerns. Sent only when the document belongs to one of the vendor's
+            API clients; in that case companyId is the vendor. Absent otherwise.
+          examples:
+          - 6f1c1c1e-0a52-4c57-9d0e-3f3b8a1f0a11
+          type: string
         companyApiId:
           description: Environment this event belongs to. Production is the literal PROD; a sandbox is a UUID. Serialized
             as companyApiId.
@@ -234,7 +306,7 @@ components:
           - PROD
           type: string
         companyId:
-          description: Company that owns the document.
+          description: 'Company the webhook belongs to: the document owner, or the vendor when clientId is present.'
           examples:
           - 7f3c1a2b-beef-4d5e-a6f7-123456789abc
           type: string
@@ -372,6 +444,12 @@ components:
     DocumentRestoredWebhook:
       description: Delivery body for DOCUMENT_RESTORED. A previously cancelled document was restored and signing can continue.
       properties:
+        clientId:
+          description: ID of the API client the event concerns. Sent only when the document belongs to one of the vendor's
+            API clients; in that case companyId is the vendor. Absent otherwise.
+          examples:
+          - 6f1c1c1e-0a52-4c57-9d0e-3f3b8a1f0a11
+          type: string
         companyApiId:
           description: Environment this event belongs to. Production is the literal PROD; a sandbox is a UUID. Serialized
             as companyApiId.
@@ -379,7 +457,7 @@ components:
           - PROD
           type: string
         companyId:
-          description: Company that owns the document.
+          description: 'Company the webhook belongs to: the document owner, or the vendor when clientId is present.'
           examples:
           - 7f3c1a2b-beef-4d5e-a6f7-123456789abc
           type: string
@@ -429,6 +507,12 @@ components:
     DocumentSignedWebhook:
       description: Delivery body for DOCUMENT_SIGNED. A signer completed their signature; further signers may still be pending.
       properties:
+        clientId:
+          description: ID of the API client the event concerns. Sent only when the document belongs to one of the vendor's
+            API clients; in that case companyId is the vendor. Absent otherwise.
+          examples:
+          - 6f1c1c1e-0a52-4c57-9d0e-3f3b8a1f0a11
+          type: string
         companyApiId:
           description: Environment this event belongs to. Production is the literal PROD; a sandbox is a UUID. Serialized
             as companyApiId.
@@ -436,7 +520,7 @@ components:
           - PROD
           type: string
         companyId:
-          description: Company that owns the document.
+          description: 'Company the webhook belongs to: the document owner, or the vendor when clientId is present.'
           examples:
           - 7f3c1a2b-beef-4d5e-a6f7-123456789abc
           type: string
@@ -623,6 +707,15 @@ components:
         totalPages:
           format: int32
           type: integer
+      type: object
+    PageResponseClientResponseV1:
+      properties:
+        content:
+          items:
+            $ref: '#/components/schemas/ClientResponse'
+          type: array
+        page:
+          $ref: '#/components/schemas/PageInfo'
       type: object
     PageResponseDocumentListItemResponseV1:
       properties:
@@ -1287,11 +1380,164 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiKeyValidationResponseV1'
           description: Validation result
+        '400':
+          description: The Vendor-Client header is present (`VENDOR_CLIENT_NOT_ALLOWED`); credentials are validated for the
+            key itself
         '401':
           description: X-API-KEY or X-API-SECRET header is missing or blank
       summary: Validate API credentials
       tags:
       - Public API – document signing
+  /api/publics/v1/clients:
+    get:
+      description: Returns a paged list of the API clients of your company, optionally sorted with `sort=name,asc` or `sort=name,desc`.
+        Clients belong to the environment of the API key. Use their IDs in `Vendor-Client` on the other endpoints with a key
+        of the same environment.
+      parameters:
+      - in: query
+        name: page
+        schema:
+          default: 0
+          format: int32
+          type: integer
+      - in: query
+        name: size
+        schema:
+          default: 20
+          format: int32
+          type: integer
+      - in: query
+        name: sort
+        schema:
+          items:
+            type: string
+          type: array
+      - description: API key identifying the calling company
+        in: header
+        name: X-API-KEY
+        required: true
+        schema:
+          type: string
+      - description: API secret for the calling company
+        in: header
+        name: X-API-SECRET
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageResponseClientResponseV1'
+          description: Client list returned successfully
+        '400':
+          description: 'Invalid request. Possible reasons:
+
+            - The `Vendor-Client` header was sent (`VENDOR_CLIENT_NOT_ALLOWED`)
+
+            '
+        '401':
+          description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
+      summary: List API clients
+      tags:
+      - Public API – clients
+    post:
+      description: 'Creates a client of your company that you can act for by sending its ID in the `Vendor-Client` header
+        on the other endpoints. The client appears in the Clients tab of the panel. The client belongs to the environment
+        of the API key; use its ID with a key of the same environment.
+
+        '
+      parameters:
+      - description: API key identifying the calling company
+        in: header
+        name: X-API-KEY
+        required: true
+        schema:
+          type: string
+      - description: API secret for the calling company
+        in: header
+        name: X-API-SECRET
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientResponse'
+          description: Client created
+        '400':
+          description: 'Invalid request. Possible reasons:
+
+            - NIP, country or name is missing or invalid
+
+            - A client with this NIP already exists (`CLIENT_ALREADY_EXISTS`)
+
+            - A client with this name already exists (`CLIENT_NAME_ALREADY_EXISTS`)
+
+            - The NIP is the NIP of the platform owner (`OWNER_NIP_NOT_ALLOWED`)
+
+            - The company is itself an API client and cannot add clients (`VENDOR_CANNOT_ADD_CLIENTS`)
+
+            - The `Vendor-Client` header was sent (`VENDOR_CLIENT_NOT_ALLOWED`)
+
+            '
+        '401':
+          description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
+        '409':
+          description: The company was modified concurrently (`CONCURRENT_MODIFICATION`). Retry the request
+      summary: Create an API client
+      tags:
+      - Public API – clients
+  /api/publics/v1/clients/{clientId}:
+    delete:
+      description: Deletes the API client, the same way as in the panel. The client stops being accepted in the Vendor-Client
+        header within about 90 seconds, so you lose access to it right away. The documents and files of the client are removed
+        permanently after 3 days. Signatures already in progress can still be completed. Clients belong to the environment
+        of the API key. Use their IDs in `Vendor-Client` on the other endpoints with a key of the same environment.
+      parameters:
+      - description: Id of the API client to delete
+        in: path
+        name: clientId
+        required: true
+        schema:
+          type: string
+      - description: API key identifying the calling company
+        in: header
+        name: X-API-KEY
+        required: true
+        schema:
+          type: string
+      - description: API secret for the calling company
+        in: header
+        name: X-API-SECRET
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Client deleted
+        '400':
+          description: 'Invalid request. Possible reasons:
+
+            - The `Vendor-Client` header was sent (`VENDOR_CLIENT_NOT_ALLOWED`)
+
+            '
+        '401':
+          description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
+        '404':
+          description: No such API client in your company
+      summary: Delete an API client
+      tags:
+      - Public API – clients
   /api/publics/v1/credentials:
     get:
       description: 'Reports whether the key and secret are valid, which company they belong to and which environment they
@@ -1316,6 +1562,15 @@ paths:
         required: true
         schema:
           type: string
+      - description: ID of one of your API clients (UUID). When sent, the request acts on that client's data in the environment
+          of the key instead of on your own. Keys, rate limits, webhooks and billing stay yours. Omit it to act on your own
+          data. Not accepted on `/webhooks` and `/clients`.
+        in: header
+        name: Vendor-Client
+        required: false
+        schema:
+          format: uuid
+          type: string
       responses:
         '200':
           content:
@@ -1323,8 +1578,15 @@ paths:
               schema:
                 $ref: '#/components/schemas/CredentialsResponse'
           description: Result of the lookup
+        '400':
+          description: The Vendor-Client header is not a UUID (`VENDOR_CLIENT_INVALID`), or it was sent to /webhooks or /clients
+            (`VENDOR_CLIENT_NOT_ALLOWED`).
         '401':
           description: X-API-KEY or X-API-SECRET header is missing or blank
+        '404':
+          description: The Vendor-Client header does not name an API client of your company (`VENDOR_CLIENT_NOT_FOUND`). The
+            answer is the same for a client that does not exist, was deleted, belongs to another environment or to someone
+            else.
       summary: Describe the calling credentials
       tags:
       - Public API – document signing
@@ -1385,6 +1647,15 @@ paths:
         required: true
         schema:
           type: string
+      - description: ID of one of your API clients (UUID). When sent, the request acts on that client's data in the environment
+          of the key instead of on your own. Keys, rate limits, webhooks and billing stay yours. Omit it to act on your own
+          data. Not accepted on `/webhooks` and `/clients`.
+        in: header
+        name: Vendor-Client
+        required: false
+        schema:
+          format: uuid
+          type: string
       responses:
         '200':
           content:
@@ -1396,6 +1667,10 @@ paths:
           description: '`status` is not an allowed document status. The response lists the accepted values.'
         '401':
           description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
+        '404':
+          description: The Vendor-Client header does not name an API client of your company (`VENDOR_CLIENT_NOT_FOUND`). The
+            answer is the same for a client that does not exist, was deleted, belongs to another environment or to someone
+            else.
       summary: List documents
       tags:
       - Public API – document signing
@@ -1430,6 +1705,15 @@ paths:
         name: X-API-SECRET
         required: true
         schema:
+          type: string
+      - description: ID of one of your API clients (UUID). When sent, the request acts on that client's data in the environment
+          of the key instead of on your own. Keys, rate limits, webhooks and billing stay yours. Omit it to act on your own
+          data. Not accepted on `/webhooks` and `/clients`.
+        in: header
+        name: Vendor-Client
+        required: false
+        schema:
+          format: uuid
           type: string
       requestBody:
         content:
@@ -1487,6 +1771,10 @@ paths:
             '
         '401':
           description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
+        '404':
+          description: The Vendor-Client header does not name an API client of your company (`VENDOR_CLIENT_NOT_FOUND`). The
+            answer is the same for a client that does not exist, was deleted, belongs to another environment or to someone
+            else.
         '409':
           description: Idempotency-Key reused with a different request body, or the original request is still being processed
         '503':
@@ -1528,6 +1816,15 @@ paths:
         name: X-API-SECRET
         required: true
         schema:
+          type: string
+      - description: ID of one of your API clients (UUID). When sent, the request acts on that client's data in the environment
+          of the key instead of on your own. Keys, rate limits, webhooks and billing stay yours. Omit it to act on your own
+          data. Not accepted on `/webhooks` and `/clients`.
+        in: header
+        name: Vendor-Client
+        required: false
+        schema:
+          format: uuid
           type: string
       requestBody:
         content:
@@ -1629,6 +1926,10 @@ paths:
             '
         '401':
           description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
+        '404':
+          description: The Vendor-Client header does not name an API client of your company (`VENDOR_CLIENT_NOT_FOUND`). The
+            answer is the same for a client that does not exist, was deleted, belongs to another environment or to someone
+            else.
         '409':
           description: Idempotency-Key reused with a different request body, or the original request is still being processed
         '503':
@@ -1637,6 +1938,58 @@ paths:
       tags:
       - Public API – document signing
   /api/publics/v1/documents/{documentId}:
+    delete:
+      description: 'Deletes the document. It disappears from the list and can no longer be fetched, and any active signing
+        link is invalidated. The data is kept for a short period and then removed permanently. Deleting a document again within
+        the retention period succeeds as well. A document that is waiting for a USB seal cannot be deleted until the seal
+        finishes.
+
+        '
+      parameters:
+      - description: Document to delete
+        in: path
+        name: documentId
+        required: true
+        schema:
+          type: string
+      - description: API key identifying the calling company
+        in: header
+        name: X-API-KEY
+        required: true
+        schema:
+          type: string
+      - description: API secret for the calling company
+        in: header
+        name: X-API-SECRET
+        required: true
+        schema:
+          type: string
+      - description: ID of one of your API clients (UUID). When sent, the request acts on that client's data in the environment
+          of the key instead of on your own. Keys, rate limits, webhooks and billing stay yours. Omit it to act on your own
+          data. Not accepted on `/webhooks` and `/clients`.
+        in: header
+        name: Vendor-Client
+        required: false
+        schema:
+          format: uuid
+          type: string
+      responses:
+        '204':
+          description: Document deleted
+        '400':
+          description: Document cannot be deleted right now, because a USB seal is in progress (`DOCUMENT_NOT_READY`)
+        '401':
+          description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
+        '403':
+          description: The document does not belong to this company and environment, it is still a draft, or it has already
+            been removed
+        '404':
+          description: The Vendor-Client header does not name an API client of your company (`VENDOR_CLIENT_NOT_FOUND`). The
+            answer is the same for a client that does not exist, was deleted, belongs to another environment or to someone
+            else.
+      summary: Delete a document
+      tags:
+      - Public API – document signing
     get:
       description: 'Returns basic information about the document, its status, and the list of signers. Access is restricted
         to documents belonging to the company identified by the API key.
@@ -1668,6 +2021,15 @@ paths:
         required: true
         schema:
           type: string
+      - description: ID of one of your API clients (UUID). When sent, the request acts on that client's data in the environment
+          of the key instead of on your own. Keys, rate limits, webhooks and billing stay yours. Omit it to act on your own
+          data. Not accepted on `/webhooks` and `/clients`.
+        in: header
+        name: Vendor-Client
+        required: false
+        schema:
+          format: uuid
+          type: string
       responses:
         '200':
           content:
@@ -1675,10 +2037,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/DocumentInfoResponse'
           description: Document info returned successfully
+        '400':
+          description: The Vendor-Client header is not a UUID (`VENDOR_CLIENT_INVALID`), or it was sent to /webhooks or /clients
+            (`VENDOR_CLIENT_NOT_ALLOWED`).
         '401':
           description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
         '403':
           description: Document does not belong to the company associated with the provided API key
+        '404':
+          description: The Vendor-Client header does not name an API client of your company (`VENDOR_CLIENT_NOT_FOUND`). The
+            answer is the same for a client that does not exist, was deleted, belongs to another environment or to someone
+            else.
       summary: Get document info
       tags:
       - Public API – document signing
@@ -1707,6 +2076,15 @@ paths:
         required: true
         schema:
           type: string
+      - description: ID of one of your API clients (UUID). When sent, the request acts on that client's data in the environment
+          of the key instead of on your own. Keys, rate limits, webhooks and billing stay yours. Omit it to act on your own
+          data. Not accepted on `/webhooks` and `/clients`.
+        in: header
+        name: Vendor-Client
+        required: false
+        schema:
+          format: uuid
+          type: string
       responses:
         '200':
           content:
@@ -1716,6 +2094,9 @@ paths:
                   $ref: '#/components/schemas/AttachmentResponse'
                 type: array
           description: Attachments of the document
+        '400':
+          description: The Vendor-Client header is not a UUID (`VENDOR_CLIENT_INVALID`), or it was sent to /webhooks or /clients
+            (`VENDOR_CLIENT_NOT_ALLOWED`).
         '401':
           description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
         '404':
@@ -1761,6 +2142,15 @@ paths:
         name: X-API-SECRET
         required: true
         schema:
+          type: string
+      - description: ID of one of your API clients (UUID). When sent, the request acts on that client's data in the environment
+          of the key instead of on your own. Keys, rate limits, webhooks and billing stay yours. Omit it to act on your own
+          data. Not accepted on `/webhooks` and `/clients`.
+        in: header
+        name: Vendor-Client
+        required: false
+        schema:
+          format: uuid
           type: string
       requestBody:
         content:
@@ -1837,6 +2227,15 @@ paths:
         name: X-API-SECRET
         required: true
         schema:
+          type: string
+      - description: ID of one of your API clients (UUID). When sent, the request acts on that client's data in the environment
+          of the key instead of on your own. Keys, rate limits, webhooks and billing stay yours. Omit it to act on your own
+          data. Not accepted on `/webhooks` and `/clients`.
+        in: header
+        name: Vendor-Client
+        required: false
+        schema:
+          format: uuid
           type: string
       responses:
         '204':
@@ -1920,6 +2319,15 @@ paths:
         required: true
         schema:
           type: string
+      - description: ID of one of your API clients (UUID). When sent, the request acts on that client's data in the environment
+          of the key instead of on your own. Keys, rate limits, webhooks and billing stay yours. Omit it to act on your own
+          data. Not accepted on `/webhooks` and `/clients`.
+        in: header
+        name: Vendor-Client
+        required: false
+        schema:
+          format: uuid
+          type: string
       requestBody:
         content:
           application/json:
@@ -1947,6 +2355,10 @@ paths:
           description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
         '403':
           description: Document does not belong to the company associated with the provided API key
+        '404':
+          description: The Vendor-Client header does not name an API client of your company (`VENDOR_CLIENT_NOT_FOUND`). The
+            answer is the same for a client that does not exist, was deleted, belongs to another environment or to someone
+            else.
         '409':
           description: Idempotency-Key reused with a different request body, or the original request is still being processed
         '503':
@@ -1979,6 +2391,15 @@ paths:
         name: X-API-SECRET
         required: true
         schema:
+          type: string
+      - description: ID of one of your API clients (UUID). When sent, the request acts on that client's data in the environment
+          of the key instead of on your own. Keys, rate limits, webhooks and billing stay yours. Omit it to act on your own
+          data. Not accepted on `/webhooks` and `/clients`.
+        in: header
+        name: Vendor-Client
+        required: false
+        schema:
+          format: uuid
           type: string
       requestBody:
         content:
@@ -2056,6 +2477,15 @@ paths:
         required: true
         schema:
           type: string
+      - description: ID of one of your API clients (UUID). When sent, the request acts on that client's data in the environment
+          of the key instead of on your own. Keys, rate limits, webhooks and billing stay yours. Omit it to act on your own
+          data. Not accepted on `/webhooks` and `/clients`.
+        in: header
+        name: Vendor-Client
+        required: false
+        schema:
+          format: uuid
+          type: string
       responses:
         '200':
           content:
@@ -2067,6 +2497,10 @@ paths:
           description: '`type` is not an allowed party type. The response lists the accepted values.'
         '401':
           description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
+        '404':
+          description: The Vendor-Client header does not name an API client of your company (`VENDOR_CLIENT_NOT_FOUND`). The
+            answer is the same for a client that does not exist, was deleted, belongs to another environment or to someone
+            else.
       summary: List parties
       tags:
       - Public API – parties
@@ -2098,6 +2532,15 @@ paths:
         required: true
         schema:
           type: string
+      - description: ID of one of your API clients (UUID). When sent, the request acts on that client's data in the environment
+          of the key instead of on your own. Keys, rate limits, webhooks and billing stay yours. Omit it to act on your own
+          data. Not accepted on `/webhooks` and `/clients`.
+        in: header
+        name: Vendor-Client
+        required: false
+        schema:
+          format: uuid
+          type: string
       requestBody:
         content:
           application/json:
@@ -2121,6 +2564,10 @@ paths:
             '
         '401':
           description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
+        '404':
+          description: The Vendor-Client header does not name an API client of your company (`VENDOR_CLIENT_NOT_FOUND`). The
+            answer is the same for a client that does not exist, was deleted, belongs to another environment or to someone
+            else.
         '409':
           description: Idempotency-Key reused with a different request body, or the original request is still being processed
         '503':
@@ -2150,6 +2597,15 @@ paths:
         name: X-API-SECRET
         required: true
         schema:
+          type: string
+      - description: ID of one of your API clients (UUID). When sent, the request acts on that client's data in the environment
+          of the key instead of on your own. Keys, rate limits, webhooks and billing stay yours. Omit it to act on your own
+          data. Not accepted on `/webhooks` and `/clients`.
+        in: header
+        name: Vendor-Client
+        required: false
+        schema:
+          format: uuid
           type: string
       responses:
         '204':
@@ -2184,6 +2640,15 @@ paths:
         required: true
         schema:
           type: string
+      - description: ID of one of your API clients (UUID). When sent, the request acts on that client's data in the environment
+          of the key instead of on your own. Keys, rate limits, webhooks and billing stay yours. Omit it to act on your own
+          data. Not accepted on `/webhooks` and `/clients`.
+        in: header
+        name: Vendor-Client
+        required: false
+        schema:
+          format: uuid
+          type: string
       responses:
         '200':
           content:
@@ -2191,6 +2656,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Party'
           description: Party returned successfully
+        '400':
+          description: The Vendor-Client header is not a UUID (`VENDOR_CLIENT_INVALID`), or it was sent to /webhooks or /clients
+            (`VENDOR_CLIENT_NOT_ALLOWED`).
         '401':
           description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
         '404':
@@ -2222,6 +2690,15 @@ paths:
         name: X-API-SECRET
         required: true
         schema:
+          type: string
+      - description: ID of one of your API clients (UUID). When sent, the request acts on that client's data in the environment
+          of the key instead of on your own. Keys, rate limits, webhooks and billing stay yours. Omit it to act on your own
+          data. Not accepted on `/webhooks` and `/clients`.
+        in: header
+        name: Vendor-Client
+        required: false
+        schema:
+          format: uuid
           type: string
       requestBody:
         content:
@@ -2273,6 +2750,15 @@ paths:
         required: true
         schema:
           type: string
+      - description: ID of one of your API clients (UUID). When sent, the request acts on that client's data in the environment
+          of the key instead of on your own. Keys, rate limits, webhooks and billing stay yours. Omit it to act on your own
+          data. Not accepted on `/webhooks` and `/clients`.
+        in: header
+        name: Vendor-Client
+        required: false
+        schema:
+          format: uuid
+          type: string
       responses:
         '200':
           content:
@@ -2284,6 +2770,10 @@ paths:
           description: Country is not a two-letter ISO 3166-1 alpha-2 code
         '401':
           description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
+        '404':
+          description: The Vendor-Client header does not name an API client of your company (`VENDOR_CLIENT_NOT_FOUND`). The
+            answer is the same for a client that does not exist, was deleted, belongs to another environment or to someone
+            else.
       summary: Get the signature policy of one country
       tags:
       - Public API – signing rules
@@ -2310,6 +2800,15 @@ paths:
         required: true
         schema:
           type: string
+      - description: ID of one of your API clients (UUID). When sent, the request acts on that client's data in the environment
+          of the key instead of on your own. Keys, rate limits, webhooks and billing stay yours. Omit it to act on your own
+          data. Not accepted on `/webhooks` and `/clients`.
+        in: header
+        name: Vendor-Client
+        required: false
+        schema:
+          format: uuid
+          type: string
       responses:
         '200':
           content:
@@ -2319,8 +2818,15 @@ paths:
                   $ref: '#/components/schemas/SmsCountry'
                 type: array
           description: Countries an SMS code can be delivered to
+        '400':
+          description: The Vendor-Client header is not a UUID (`VENDOR_CLIENT_INVALID`), or it was sent to /webhooks or /clients
+            (`VENDOR_CLIENT_NOT_ALLOWED`).
         '401':
           description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
+        '404':
+          description: The Vendor-Client header does not name an API client of your company (`VENDOR_CLIENT_NOT_FOUND`). The
+            answer is the same for a client that does not exist, was deleted, belongs to another environment or to someone
+            else.
       summary: List countries an SMS code can be sent to
       tags:
       - Public API – signing rules
@@ -2368,6 +2874,15 @@ paths:
         required: true
         schema:
           type: string
+      - description: ID of one of your API clients (UUID). When sent, the request acts on that client's data in the environment
+          of the key instead of on your own. Keys, rate limits, webhooks and billing stay yours. Omit it to act on your own
+          data. Not accepted on `/webhooks` and `/clients`.
+        in: header
+        name: Vendor-Client
+        required: false
+        schema:
+          format: uuid
+          type: string
       responses:
         '200':
           content:
@@ -2375,8 +2890,15 @@ paths:
               schema:
                 $ref: '#/components/schemas/PageResponseTagResponseV1'
           description: Tag list returned successfully
+        '400':
+          description: The Vendor-Client header is not a UUID (`VENDOR_CLIENT_INVALID`), or it was sent to /webhooks or /clients
+            (`VENDOR_CLIENT_NOT_ALLOWED`).
         '401':
           description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
+        '404':
+          description: The Vendor-Client header does not name an API client of your company (`VENDOR_CLIENT_NOT_FOUND`). The
+            answer is the same for a client that does not exist, was deleted, belongs to another environment or to someone
+            else.
       summary: List tags
       tags:
       - Public API – tags
@@ -2407,6 +2929,15 @@ paths:
         required: true
         schema:
           type: string
+      - description: ID of one of your API clients (UUID). When sent, the request acts on that client's data in the environment
+          of the key instead of on your own. Keys, rate limits, webhooks and billing stay yours. Omit it to act on your own
+          data. Not accepted on `/webhooks` and `/clients`.
+        in: header
+        name: Vendor-Client
+        required: false
+        schema:
+          format: uuid
+          type: string
       requestBody:
         content:
           application/json:
@@ -2430,6 +2961,10 @@ paths:
             '
         '401':
           description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
+        '404':
+          description: The Vendor-Client header does not name an API client of your company (`VENDOR_CLIENT_NOT_FOUND`). The
+            answer is the same for a client that does not exist, was deleted, belongs to another environment or to someone
+            else.
         '409':
           description: Idempotency-Key reused with a different request body, or the original request is still being processed
         '503':
@@ -2462,9 +2997,21 @@ paths:
         required: true
         schema:
           type: string
+      - description: ID of one of your API clients (UUID). When sent, the request acts on that client's data in the environment
+          of the key instead of on your own. Keys, rate limits, webhooks and billing stay yours. Omit it to act on your own
+          data. Not accepted on `/webhooks` and `/clients`.
+        in: header
+        name: Vendor-Client
+        required: false
+        schema:
+          format: uuid
+          type: string
       responses:
         '204':
           description: Tag deleted
+        '400':
+          description: The Vendor-Client header is not a UUID (`VENDOR_CLIENT_INVALID`), or it was sent to /webhooks or /clients
+            (`VENDOR_CLIENT_NOT_ALLOWED`).
         '401':
           description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
         '404':
@@ -2506,6 +3053,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/WebhookConfiguration'
           description: Current configuration, without any key value
+        '400':
+          description: The Vendor-Client header is present (`VENDOR_CLIENT_NOT_ALLOWED`); webhooks belong to the vendor
         '401':
           description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
       summary: Read the webhook configuration
@@ -2577,6 +3126,8 @@ paths:
 
             - `events` is an explicitly empty list, or names an event this API does not publish
 
+            - the Vendor-Client header is present (`VENDOR_CLIENT_NOT_ALLOWED`); webhooks belong to the vendor
+
             '
         '401':
           description: X-API-KEY or X-API-SECRET header is missing, blank, or invalid
@@ -2595,6 +3146,10 @@ servers:
 - description: Production and sandboxes
   url: https://app.autosignly.eu
 tags:
+- description: API clients of your company, managed with API key + secret (X-API-KEY and X-API-SECRET headers). Clients belong
+    to the environment of the API key. Use their IDs in `Vendor-Client` on the other endpoints with a key of the same environment.
+    The `Vendor-Client` header is not accepted here.
+  name: Public API – clients
 - description: Endpoints accessible via API key + secret (X-API-KEY and X-API-SECRET headers). No user login token required.
   name: Public API – document signing
 - description: Counterparties of the company, accessible via API key + secret (X-API-KEY and X-API-SECRET headers). The key

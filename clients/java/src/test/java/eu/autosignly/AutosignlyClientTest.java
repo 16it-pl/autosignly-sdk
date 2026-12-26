@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
+import eu.autosignly.Models.ApiClient;
 import eu.autosignly.Models.Attachment;
 import eu.autosignly.Models.Document;
 import eu.autosignly.Models.Party;
@@ -97,14 +98,14 @@ class AutosignlyClientTest {
 
     @Test
     void describeCredentialsReportsTheEnvironment() {
-        answer(200, "{\"valid\":true,\"companyId\":\"co-1\",\"companyName\":\"ACME sp. z o.o.\",\"environmentId\":\"env-1\",\"environmentType\":\"SANDBOX\"}");
+        answer(200, "{\"valid\":true,\"companyId\":\"co-1\",\"companyName\":\"Test Company\",\"environmentId\":\"env-1\",\"environmentType\":\"SANDBOX\"}");
 
         var credentials = client.describeCredentials();
 
         assertThat(calls.get(0).path()).endsWith("/credentials");
         assertThat(credentials.companyId()).isEqualTo("co-1");
         assertThat(credentials.environmentType()).isEqualTo("SANDBOX");
-        assertThat(credentials.companyName()).isEqualTo("ACME sp. z o.o.");
+        assertThat(credentials.companyName()).isEqualTo("Test Company");
     }
 
     @Test
@@ -153,14 +154,14 @@ class AutosignlyClientTest {
     void getDocumentReadsSignerResponsesAndTheFileLink() {
         answer(200, """
                 {"id":"d-1","status":"SIGNED","fileUrl":"http://files.test/d-1.pdf",
-                 "signerResponses":[{"email":"anna@example.com","signingOrder":1,"country":"PL"}]}""");
+                 "signerResponses":[{"email":"signer1@example.com","signingOrder":1,"country":"PL"}]}""");
 
         Document document = client.getDocument("d-1");
 
         assertThat(document.fileUrl()).isEqualTo("http://files.test/d-1.pdf");
         assertThat(document.signers()).singleElement()
                 .satisfies(signer -> {
-                    assertThat(signer.email()).isEqualTo("anna@example.com");
+                    assertThat(signer.email()).isEqualTo("signer1@example.com");
                     assertThat(signer.signingOrder()).isEqualTo(1);
                 });
     }
@@ -171,8 +172,8 @@ class AutosignlyClientTest {
         // whether everyone is done, not who.
         answer(200, """
                 {"id":"d-1","status":"SIGNING_IN_PROGRESS","signerResponses":[
-                 {"email":"anna@example.com","signingOrder":1,"signedAt":"2026-05-06T09:31:14Z"},
-                 {"email":"jan@example.com","signingOrder":2}]}""");
+                 {"email":"signer1@example.com","signingOrder":1,"signedAt":"2026-05-06T09:31:14Z"},
+                 {"email":"signer2@example.com","signingOrder":2}]}""");
 
         Document document = client.getDocument("d-1");
 
@@ -234,7 +235,7 @@ class AutosignlyClientTest {
                 "Umowa",
                 "umowa.pdf",
                 AutosignlyClient.SigningOptions
-                        .of(List.of(Signer.of("Anna", "Nowak", "a@example.com", "PL").withOrder(1)))
+                        .of(List.of(Signer.of("Test", "Signer", "a@example.com", "PL").withOrder(1)))
                         .withSignature(Constants.SignatureType.SES, Constants.SignatureMode.SIGNATURES_CARD));
 
         assertThat(result.documentId()).isEqualTo("d-9");
@@ -480,21 +481,21 @@ class AutosignlyClientTest {
 
     @Test
     void setDocumentTagsReplacesTheWholeSet() {
-        answer(200, "[{\"id\":\"t-1\",\"name\":\"CISO\"}]");
+        answer(200, "[{\"id\":\"t-1\",\"name\":\"test-tag\"}]");
 
-        var tags = client.setDocumentTags("d-1", null, List.of("CISO", "policy"));
+        var tags = client.setDocumentTags("d-1", null, List.of("test-tag", "policy"));
 
         assertThat(calls.get(0).method()).isEqualTo("PUT");
-        assertThat(calls.get(0).body()).contains("\"names\":[\"CISO\",\"policy\"]");
-        assertThat(tags).singleElement().satisfies(tag -> assertThat(tag.name()).isEqualTo("CISO"));
+        assertThat(calls.get(0).body()).contains("\"names\":[\"test-tag\",\"policy\"]");
+        assertThat(tags).singleElement().satisfies(tag -> assertThat(tag.name()).isEqualTo("test-tag"));
     }
 
     private static final String PARTY_JSON = """
-            {"id":"party-1","type":"COMPANY","name":"Acme Sp. z o.o.","taxId":"5842831253",
-             "email":"kontakt@acme.pl","phone":"+48500100200",
+            {"id":"party-1","type":"COMPANY","name":"Test Company","taxId":"1234567890",
+             "email":"contact@example.com","phone":"+48000000000",
              "createdAt":"2026-08-27T08:14:31Z",
-             "address":{"street":"Marszalkowska","number":"12/34","postalCode":"00-001",
-                        "city":"Warszawa","countryCode":"PL"}}
+             "address":{"street":"Test Street","number":"1/2","postalCode":"00-000",
+                        "city":"Test City","countryCode":"PL"}}
             """;
 
     @Test
@@ -502,16 +503,16 @@ class AutosignlyClientTest {
         answer(200, "{\"content\":[" + PARTY_JSON + "],"
                 + "\"page\":{\"number\":1,\"size\":50,\"totalElements\":101,\"totalPages\":3}}");
 
-        var page = client.listParties(1, 50, "acme", Constants.PartyType.COMPANY);
+        var page = client.listParties(1, 50, "test", Constants.PartyType.COMPANY);
 
         assertThat(calls.get(0).path()).isEqualTo("/api/publics/v1/parties");
         assertThat(calls.get(0).query())
-                .contains("page=1").contains("size=50").contains("name=acme").contains("type=COMPANY");
+                .contains("page=1").contains("size=50").contains("name=test").contains("type=COMPANY");
         assertThat(page.hasNext()).isTrue();
         assertThat(page.content()).singleElement().satisfies(party -> {
             assertThat(party.id()).isEqualTo("party-1");
-            assertThat(party.taxId()).isEqualTo("5842831253");
-            assertThat(party.address().postalCode()).isEqualTo("00-001");
+            assertThat(party.taxId()).isEqualTo("1234567890");
+            assertThat(party.address().postalCode()).isEqualTo("00-000");
             assertThat(party.address().countryCode()).isEqualTo("PL");
         });
     }
@@ -527,13 +528,13 @@ class AutosignlyClientTest {
 
     @Test
     void getPartyReadsAPerson() {
-        answer(200, "{\"id\":\"party-2\",\"type\":\"PERSON\",\"name\":\"Kowalski\",\"firstname\":\"Jan\"}");
+        answer(200, "{\"id\":\"party-2\",\"type\":\"PERSON\",\"name\":\"Person\",\"firstname\":\"Test\"}");
 
         Party party = client.getParty("party-2");
 
         assertThat(calls.get(0).path()).isEqualTo("/api/publics/v1/parties/party-2");
         assertThat(party.type()).isEqualTo(Constants.PartyType.PERSON);
-        assertThat(party.firstname()).isEqualTo("Jan");
+        assertThat(party.firstname()).isEqualTo("Test");
         assertThat(party.taxId()).isNull();
         assertThat(party.address()).isNull();
     }
@@ -550,14 +551,14 @@ class AutosignlyClientTest {
     void createPartySendsTheApiFieldNamesAndOmitsServerSideOnes() {
         answer(200, PARTY_JSON);
 
-        Party created = client.createParty(Party.company("Acme Sp. z o.o.", "5842831253", "kontakt@acme.pl",
-                new PartyAddress("Marszalkowska", "12/34", "00-001", "Warszawa", "PL")));
+        Party created = client.createParty(Party.company("Test Company", "1234567890", "contact@example.com",
+                new PartyAddress("Test Street", "1/2", "00-000", "Test City", "PL")));
 
         assertThat(calls.get(0).method()).isEqualTo("POST");
         assertThat(calls.get(0).path()).isEqualTo("/api/publics/v1/parties");
         assertThat(calls.get(0).body())
                 .contains("\"type\":\"COMPANY\"")
-                .contains("\"taxId\":\"5842831253\"")
+                .contains("\"taxId\":\"1234567890\"")
                 .contains("\"countryCode\":\"PL\"")
                 .doesNotContain("\"id\"")
                 .doesNotContain("createdAt")
@@ -569,11 +570,11 @@ class AutosignlyClientTest {
     void createPersonPartyOmitsTheCompanyOnlyFields() {
         answer(200, PARTY_JSON);
 
-        client.createParty(Party.person("Kowalski", "Jan", "jan@example.com"));
+        client.createParty(Party.person("Person", "Test", "signer2@example.com"));
 
         assertThat(calls.get(0).body())
                 .contains("\"type\":\"PERSON\"")
-                .contains("\"firstname\":\"Jan\"")
+                .contains("\"firstname\":\"Test\"")
                 .doesNotContain("taxId")
                 .doesNotContain("address");
     }
@@ -582,11 +583,11 @@ class AutosignlyClientTest {
     void updatePartyReplacesTheWholeParty() {
         answer(200, PARTY_JSON);
 
-        client.updateParty("party-1", Party.company("Acme Renamed", "5842831253", null, null));
+        client.updateParty("party-1", Party.company("Test Company Renamed", "1234567890", null, null));
 
         assertThat(calls.get(0).method()).isEqualTo("PUT");
         assertThat(calls.get(0).path()).isEqualTo("/api/publics/v1/parties/party-1");
-        assertThat(calls.get(0).body()).contains("\"name\":\"Acme Renamed\"").doesNotContain("\"id\"");
+        assertThat(calls.get(0).body()).contains("\"name\":\"Test Company Renamed\"").doesNotContain("\"id\"");
     }
 
     @Test
@@ -597,6 +598,138 @@ class AutosignlyClientTest {
 
         assertThat(calls.get(0).method()).isEqualTo("DELETE");
         assertThat(calls.get(0).path()).isEqualTo("/api/publics/v1/parties/party-1");
+    }
+
+    private static final String CLIENT_JSON = """
+            {"id":"client-1","name":"Test Company","nip":"1234567890","displayTaxId":"PL 123-456-78-90","country":"PL"}""";
+
+    @Test
+    void createClientSendsTheTaxIdNameAndCountry() {
+        answer(201, CLIENT_JSON);
+
+        ApiClient created = client.createClient("PL 123-456-78-90", "Test Company", "PL");
+
+        assertThat(calls.get(0).method()).isEqualTo("POST");
+        assertThat(calls.get(0).path()).isEqualTo("/api/publics/v1/clients");
+        assertThat(calls.get(0).body())
+                .contains("\"nip\":\"PL 123-456-78-90\"")
+                .contains("\"name\":\"Test Company\"")
+                .contains("\"country\":\"PL\"");
+        assertThat(created).isEqualTo(
+                new ApiClient("client-1", "Test Company", "1234567890", "PL 123-456-78-90", "PL"));
+    }
+
+    @Test
+    void createClientLeavesTheCountryOutWhenItIsNotGiven() {
+        answer(201, CLIENT_JSON);
+
+        client.createClient("1234567890", "Test Company");
+
+        assertThat(calls.get(0).body()).doesNotContain("country");
+    }
+
+    @Test
+    void listClientsSendsThePageAndTheSort() {
+        answer(200, "{\"content\":[" + CLIENT_JSON + "],\"page\":{\"number\":1,\"size\":5,\"totalElements\":6,\"totalPages\":2}}");
+
+        var page = client.listClients(1, 5, "name,desc");
+
+        assertThat(calls.get(0).query()).isEqualTo("page=1&size=5&sort=name,desc");
+        assertThat(page.content()).extracting(ApiClient::id).containsExactly("client-1");
+        assertThat(page.totalElements()).isEqualTo(6);
+    }
+
+    @Test
+    void iterateClientsWalksEveryPage() {
+        handler = exchange -> {
+            boolean first = exchange.getRequestURI().getQuery().contains("page=0");
+            respond(exchange, 200, "{\"content\":[{\"id\":\"" + (first ? "c-1" : "c-2") + "\"}],"
+                    + "\"page\":{\"number\":" + (first ? 0 : 1) + ",\"size\":1,\"totalElements\":2,\"totalPages\":2}}");
+        };
+
+        assertThat(client.iterateClients(1, null)).extracting(ApiClient::id).containsExactly("c-1", "c-2");
+        assertThat(calls).hasSize(2);
+    }
+
+    @Test
+    void deleteClientIssuesADelete() {
+        answer(204, "");
+
+        client.deleteClient("client-1");
+
+        assertThat(calls.get(0).method()).isEqualTo("DELETE");
+        assertThat(calls.get(0).path()).isEqualTo("/api/publics/v1/clients/client-1");
+    }
+
+    @Test
+    void deleteDocumentIssuesADelete() {
+        answer(204, "");
+
+        client.deleteDocument("doc-1");
+
+        assertThat(calls.get(0).method()).isEqualTo("DELETE");
+        assertThat(calls.get(0).path()).isEqualTo("/api/publics/v1/documents/doc-1");
+    }
+
+    @Test
+    void forClientSendsTheVendorClientHeaderAndLeavesTheOriginalAlone() {
+        answer(200, "{\"valid\":true,\"companyId\":\"vendor-1\",\"clientId\":\"client-1\"}");
+
+        var scoped = client.forClient("client-1").describeCredentials();
+        client.describeCredentials();
+
+        assertThat(scoped.clientId()).isEqualTo("client-1");
+        assertThat(calls.get(0).headers().firstValue("vendor-client")).contains("client-1");
+        assertThat(calls.get(0).headers().firstValue("x-api-key")).contains("api_key_test");
+        assertThat(calls.get(1).headers().firstValue("vendor-client")).isEmpty();
+    }
+
+    @Test
+    void forClientRefusesABlankId() {
+        assertThatThrownBy(() -> client.forClient(" ")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void anUnknownVendorClientIsANotFoundWithItsErrorType() {
+        answer(404, "{\"errorType\":\"VENDOR_CLIENT_NOT_FOUND\",\"info\":\"Vendor client not found\"}");
+
+        assertThatThrownBy(() -> client.forClient("client-1").getDocument("doc-1"))
+                .isInstanceOfSatisfying(AutosignlyException.NotFound.class,
+                        e -> assertThat(e.errorType()).isEqualTo("VENDOR_CLIENT_NOT_FOUND"));
+    }
+
+    @Test
+    void listDocumentsSendsTheCancellationReasonAndTheSort() {
+        answer(200, "{\"content\":[{\"id\":\"d-1\",\"cancellationReason\":\"EXPIRED\"}]}");
+
+        var page = client.listDocuments(0, 20, null, null, "EXPIRED", "creationTimestamp,asc");
+
+        assertThat(calls.get(0).query())
+                .isEqualTo("page=0&size=20&cancellationReason=EXPIRED&sort=creationTimestamp,asc");
+        assertThat(page.content().get(0).cancellationReason()).isEqualTo("EXPIRED");
+    }
+
+    @Test
+    void listTagsSendsTheNameAndTheSort() {
+        answer(200, "{\"content\":[]}");
+
+        client.listTags(0, 20, "umow", "name,desc");
+
+        assertThat(calls.get(0).query()).isEqualTo("page=0&size=20&name=umow&sort=name,desc");
+    }
+
+    @Test
+    void getDocumentReportsTheRejectionAndTheLinkExpiry() {
+        answer(200, """
+                {"id":"d-1","cancellationReason":"REJECTED_BY_SIGNER","fileUrlExpiresAt":"2026-12-25T10:00:00Z",
+                 "signerResponses":[{"email":"a@b.test","rejectedAt":"2026-12-25T09:00:00Z","rejectionReason":"Wrong amount"}]}""");
+
+        Document document = client.getDocument("d-1");
+
+        assertThat(document.cancellationReason()).isEqualTo("REJECTED_BY_SIGNER");
+        assertThat(document.fileUrlExpiresAt()).isEqualTo("2026-12-25T10:00:00Z");
+        assertThat(document.signers().get(0).rejectedAt()).isEqualTo("2026-12-25T09:00:00Z");
+        assertThat(document.signers().get(0).rejectionReason()).isEqualTo("Wrong amount");
     }
 
     @Test

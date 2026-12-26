@@ -19,7 +19,19 @@ import yaml
 from autosignly.client import _to_page
 from autosignly.models import (
     AllowedSignatureType,
+    ApiClient,
     Attachment,
+    AttachmentFormat,
+    AttachmentStatus,
+    CancellationReason,
+    DocumentStatus,
+    EnvironmentType,
+    PartyType,
+    SignatureMode,
+    SignatureType,
+    SigningMode,
+    SigningStatus,
+    VerificationMethod,
     Credentials,
     Document,
     DocumentSummary,
@@ -82,6 +94,7 @@ def keys_read_by(parse: Callable[[dict], Any]) -> set[str]:
 
 
 PARSERS = [
+    ("ApiClient", "ClientResponse", ApiClient.from_payload),
     ("Attachment", "AttachmentResponse", Attachment.from_payload),
     ("SignaturePolicy", "SignaturePolicy", SignaturePolicy.from_payload),
     ("AllowedSignatureType", "AllowedSignatureType", AllowedSignatureType.from_payload),
@@ -115,6 +128,62 @@ def test_parser_only_reads_declared_fields(name: str, schema: str, parse) -> Non
     assert unknown == [], f"{name} reads fields the API does not send: {', '.join(unknown)}"
 
 
+class CompleteRecorder(Recorder):
+    def __bool__(self) -> bool:
+        return True
+
+    def get(self, key: str, default: Any = None) -> Any:
+        self.seen.add(key)
+        return CompleteRecorder()
+
+    def __getitem__(self, key: str) -> Any:
+        self.seen.add(key)
+        return ""
+
+
+@pytest.mark.parametrize(("name", "schema", "parse"), PARSERS, ids=[p[0] for p in PARSERS])
+def test_parser_reads_every_declared_field(name: str, schema: str, parse) -> None:
+    recorder = CompleteRecorder()
+    parse(recorder)
+
+    uncovered = sorted(properties_of(schema) - recorder.seen)
+    assert uncovered == [], f"{name} misses fields the API sends: {', '.join(uncovered)}"
+
+
+@pytest.mark.parametrize(
+    ("schema", "constants"),
+    [
+        ("SignatureType", SignatureType),
+        ("VerificationMethod", VerificationMethod),
+        ("SignatureMode", SignatureMode),
+        ("DocumentSigningMode", SigningMode),
+        ("SigningStatusV1", SigningStatus),
+        ("DocumentStatus", DocumentStatus),
+        ("EnvironmentType", EnvironmentType),
+        ("PartyType", PartyType),
+        ("AttachmentFormat", AttachmentFormat),
+        ("DocumentAttachmentStatus", AttachmentStatus),
+        ("CancellationReason", CancellationReason),
+    ],
+)
+def test_constants_cover_every_enum_value(schema: str, constants: type) -> None:
+    missing = set(SPEC["components"]["schemas"][schema]["enum"]) - set(vars(constants))
+    assert missing == set()
+
+
+def _parameter_names(path: str, method: str) -> set[str]:
+    return {param["name"] for param in SPEC["paths"][path][method]["parameters"]}
+
+
+def test_client_and_tag_filters_and_the_vendor_header_exist() -> None:
+    clients = _parameter_names("/api/publics/v1/clients", "get")
+    assert {"page", "size", "sort"} <= clients
+    assert "Vendor-Client" not in clients
+    assert {"name", "page", "size", "sort", "Vendor-Client"} <= _parameter_names("/api/publics/v1/tags", "get")
+    assert "Vendor-Client" in _parameter_names("/api/publics/v1/documents/{documentId}", "delete")
+    assert properties_of("ClientRequest") == {"nip", "name", "country"}
+
+
 def test_page_reads_the_envelope_the_api_sends() -> None:
     envelope = properties_of("PageResponseDocumentListItemResponseV1")
     unknown = sorted(keys_read_by(lambda payload: _to_page(payload, lambda item: None)) - envelope)
@@ -127,11 +196,11 @@ def test_page_reads_the_envelope_the_api_sends() -> None:
 
 def test_signer_sends_only_fields_the_api_accepts() -> None:
     payload = Signer(
-        first_name="Anna",
-        last_name="Nowak",
-        email="anna@example.com",
+        first_name="Test",
+        last_name="Signer",
+        email="signer1@example.com",
         country="PL",
-        phone_number="+48123456789",
+        phone_number="+48000000000",
         locale="pl",
         order=1,
         signature_type="AES",
@@ -145,14 +214,14 @@ def test_signer_sends_only_fields_the_api_accepts() -> None:
 def test_party_sends_only_fields_the_api_accepts() -> None:
     payload = Party(
         type="COMPANY",
-        name="Acme Sp. z o.o.",
-        firstname="Jan",
-        tax_id="5842831253",
-        email="kontakt@acme.pl",
-        phone="+48500100200",
+        name="Test Company",
+        firstname="Test",
+        tax_id="1234567890",
+        email="contact@example.com",
+        phone="+48000000000",
         address=PartyAddress(
-            street="Marszalkowska", number="12/34", postal_code="00-001",
-            city="Warszawa", country_code="PL",
+            street="Test Street", number="1/2", postal_code="00-000",
+            city="Test City", country_code="PL",
         ),
     ).to_payload()
 
@@ -183,7 +252,7 @@ def test_document_filters_the_client_sends_exist() -> None:
         for param in SPEC["paths"]["/api/publics/v1/documents"]["get"]["parameters"]
     }
 
-    assert {"status", "tagId", "page", "size", "sort"} <= declared
+    assert {"status", "tagId", "cancellationReason", "page", "size", "sort"} <= declared
 
 
 def test_every_endpoint_the_client_calls_exists() -> None:
@@ -203,6 +272,9 @@ def test_every_endpoint_the_client_calls_exists() -> None:
         "/api/publics/v1/tags/{tagId}",
         "/api/publics/v1/parties",
         "/api/publics/v1/parties/{partyId}",
+        "/api/publics/v1/webhooks",
+        "/api/publics/v1/clients",
+        "/api/publics/v1/clients/{clientId}",
     }
     missing = sorted(called - set(SPEC["paths"]))
     assert missing == [], f"endpoints gone from the API: {', '.join(missing)}"

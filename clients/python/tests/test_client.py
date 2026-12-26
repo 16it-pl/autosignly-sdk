@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from autosignly import (
+    ApiClient,
     NotFoundError,
     RateLimitError,
     AuthenticationError,
@@ -41,7 +42,7 @@ def test_describe_credentials_reports_the_environment():
             json={
                 "valid": True,
                 "companyId": "co-1",
-                "companyName": "ACME sp. z o.o.",
+                "companyName": "Test Company",
                 "environmentId": "env-1",
                 "environmentType": "SANDBOX",
             },
@@ -54,7 +55,7 @@ def test_describe_credentials_reports_the_environment():
     assert credentials.valid is True
     assert credentials.company_id == "co-1"
     assert credentials.environment_type == "SANDBOX"
-    assert credentials.company_name == "ACME sp. z o.o."
+    assert credentials.company_name == "Test Company"
 
 
 def test_sends_credentials_as_headers():
@@ -166,7 +167,7 @@ def test_get_document_parses_signers():
                 "name": "Contract",
                 "companyId": "company-1",
                 "status": "WAITING_FOR_SIGNATURE",
-                "signerResponses": [{"email": "anna@example.com", "firstName": "Anna", "signingOrder": 1}],
+                "signerResponses": [{"email": "signer1@example.com", "firstName": "Test", "signingOrder": 1}],
             },
         )
 
@@ -174,7 +175,7 @@ def test_get_document_parses_signers():
         document = client.get_document("doc-1")
 
     assert document.status == "WAITING_FOR_SIGNATURE"
-    assert document.signers[0].email == "anna@example.com"
+    assert document.signers[0].email == "signer1@example.com"
     assert document.signers[0].signing_order == 1
 
 
@@ -189,8 +190,8 @@ def test_get_document_reports_which_signers_have_signed():
                 "companyId": "company-1",
                 "status": "SIGNING_IN_PROGRESS",
                 "signerResponses": [
-                    {"email": "anna@example.com", "signingOrder": 1, "signedAt": "2026-05-06T09:31:14Z"},
-                    {"email": "jan@example.com", "signingOrder": 2},
+                    {"email": "signer1@example.com", "signingOrder": 1, "signedAt": "2026-05-06T09:31:14Z"},
+                    {"email": "signer2@example.com", "signingOrder": 2},
                 ],
             },
         )
@@ -211,7 +212,7 @@ def test_upload_and_sign_posts_multipart_with_json_part():
         seen["idempotency"] = request.headers.get("Idempotency-Key")
         return httpx.Response(200, json={"documentId": "doc-9"})
 
-    signer = Signer(first_name="Anna", last_name="Nowak", email="anna@example.com", country="PL")
+    signer = Signer(first_name="Test", last_name="Signer", email="signer1@example.com", country="PL")
 
     with build_client(handler) as client:
         result = client.upload_and_sign(
@@ -374,13 +375,13 @@ def test_download_attachment_before_conversion_raises():
 
 def test_signer_payload_omits_empty_fields():
     payload = Signer(
-        first_name="Anna", last_name="Nowak", email="anna@example.com", country="PL"
+        first_name="Test", last_name="Signer", email="signer1@example.com", country="PL"
     ).to_payload()
 
     assert payload == {
-        "firstName": "Anna",
-        "lastName": "Nowak",
-        "email": "anna@example.com",
+        "firstName": "Test",
+        "lastName": "Signer",
+        "email": "signer1@example.com",
         "country": "PL",
     }
 
@@ -559,16 +560,16 @@ def _party_payload(**overrides):
     payload = {
         "id": "party-1",
         "type": "COMPANY",
-        "name": "Acme Sp. z o.o.",
-        "taxId": "5842831253",
-        "email": "kontakt@acme.pl",
-        "phone": "+48500100200",
+        "name": "Test Company",
+        "taxId": "1234567890",
+        "email": "contact@example.com",
+        "phone": "+48000000000",
         "createdAt": "2026-08-27T08:14:31Z",
         "address": {
-            "street": "Marszalkowska",
-            "number": "12/34",
-            "postalCode": "00-001",
-            "city": "Warszawa",
+            "street": "Test Street",
+            "number": "1/2",
+            "postalCode": "00-000",
+            "city": "Test City",
             "countryCode": "PL",
         },
     }
@@ -590,11 +591,11 @@ def test_list_parties_pages_and_filters():
         )
 
     with build_client(handler) as client:
-        page = client.list_parties(name="acme", type=PartyType.COMPANY, page=1, size=50)
+        page = client.list_parties(name="test", type=PartyType.COMPANY, page=1, size=50)
 
     assert "page=1" in seen["url"]
     assert "size=50" in seen["url"]
-    assert "name=acme" in seen["url"]
+    assert "name=test" in seen["url"]
     assert "type=COMPANY" in seen["url"]
     assert seen["url"].startswith("https://api.test/api/publics/v1/parties?")
     assert len(page) == 1
@@ -602,9 +603,9 @@ def test_list_parties_pages_and_filters():
     party = page.content[0]
     assert party.id == "party-1"
     assert party.type == PartyType.COMPANY
-    assert party.tax_id == "5842831253"
+    assert party.tax_id == "1234567890"
     assert party.address.country_code == "PL"
-    assert party.address.postal_code == "00-001"
+    assert party.address.postal_code == "00-000"
 
 
 def test_list_parties_without_filters_sends_only_paging():
@@ -627,7 +628,7 @@ def test_get_party_reads_a_person():
         return httpx.Response(
             200,
             json=_party_payload(
-                id="party-2", type="PERSON", name="Kowalski", firstname="Jan",
+                id="party-2", type="PERSON", name="Person", firstname="Test",
                 taxId=None, address=None,
             ),
         )
@@ -636,7 +637,7 @@ def test_get_party_reads_a_person():
         party = client.get_party("party-2")
 
     assert party.type == PartyType.PERSON
-    assert party.firstname == "Jan"
+    assert party.firstname == "Test"
     assert party.tax_id is None
     assert party.address is None
 
@@ -661,12 +662,12 @@ def test_create_party_sends_the_api_field_names():
 
     party = Party(
         type=PartyType.COMPANY,
-        name="Acme Sp. z o.o.",
-        tax_id="5842831253",
-        email="kontakt@acme.pl",
+        name="Test Company",
+        tax_id="1234567890",
+        email="contact@example.com",
         address=PartyAddress(
-            street="Marszalkowska", number="12/34", postal_code="00-001",
-            city="Warszawa", country_code="PL",
+            street="Test Street", number="1/2", postal_code="00-000",
+            city="Test City", country_code="PL",
         ),
     )
 
@@ -677,14 +678,14 @@ def test_create_party_sends_the_api_field_names():
     assert seen["path"] == "/api/publics/v1/parties"
     assert seen["body"] == {
         "type": "COMPANY",
-        "name": "Acme Sp. z o.o.",
-        "taxId": "5842831253",
-        "email": "kontakt@acme.pl",
+        "name": "Test Company",
+        "taxId": "1234567890",
+        "email": "contact@example.com",
         "address": {
-            "street": "Marszalkowska",
-            "number": "12/34",
-            "postalCode": "00-001",
-            "city": "Warszawa",
+            "street": "Test Street",
+            "number": "1/2",
+            "postalCode": "00-000",
+            "city": "Test City",
             "countryCode": "PL",
         },
     }
@@ -699,14 +700,14 @@ def test_create_party_omits_what_was_not_set():
         return httpx.Response(200, json=_party_payload())
 
     with build_client(handler) as client:
-        client.create_party(Party(type=PartyType.PERSON, name="Kowalski", firstname="Jan",
-                                  email="jan@example.com"))
+        client.create_party(Party(type=PartyType.PERSON, name="Person", firstname="Test",
+                                  email="signer2@example.com"))
 
     assert seen["body"] == {
         "type": "PERSON",
-        "name": "Kowalski",
-        "firstname": "Jan",
-        "email": "jan@example.com",
+        "name": "Person",
+        "firstname": "Test",
+        "email": "signer2@example.com",
     }
 
 
@@ -717,17 +718,17 @@ def test_update_party_replaces_the_whole_party():
         seen["method"] = request.method
         seen["path"] = request.url.path
         seen["body"] = json.loads(request.content)
-        return httpx.Response(200, json=_party_payload(name="Acme Renamed"))
+        return httpx.Response(200, json=_party_payload(name="Test Company Renamed"))
 
     with build_client(handler) as client:
         updated = client.update_party(
-            "party-1", Party(type=PartyType.COMPANY, name="Acme Renamed", tax_id="5842831253"))
+            "party-1", Party(type=PartyType.COMPANY, name="Test Company Renamed", tax_id="1234567890"))
 
     assert seen["method"] == "PUT"
     assert seen["path"] == "/api/publics/v1/parties/party-1"
-    assert seen["body"]["name"] == "Acme Renamed"
+    assert seen["body"]["name"] == "Test Company Renamed"
     assert "id" not in seen["body"]
-    assert updated.name == "Acme Renamed"
+    assert updated.name == "Test Company Renamed"
 
 
 def test_delete_party_returns_nothing():
@@ -770,3 +771,166 @@ def test_get_document_exposes_sandbox_sign_url_per_signer():
     assert document.signers[0].sandbox_sign_url is None
     assert document.signers[1].sandbox_sign_url == "https://sign.example/b"
 
+
+API_CLIENT = {
+    "id": "client-1",
+    "name": "Test Company",
+    "nip": "1234567890",
+    "displayTaxId": "PL 123-456-78-90",
+    "country": "PL",
+}
+
+
+def recording_client(respond):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return respond(request)
+
+    return build_client(handler), calls
+
+
+def test_create_client_sends_the_tax_id_name_and_country():
+    client, calls = recording_client(lambda _: httpx.Response(201, json=API_CLIENT))
+
+    created = client.create_client(nip="PL 123-456-78-90", name="Test Company", country="PL")
+
+    assert calls[0].method == "POST"
+    assert calls[0].url.path == "/api/publics/v1/clients"
+    assert json.loads(calls[0].content) == {
+        "nip": "PL 123-456-78-90", "name": "Test Company", "country": "PL",
+    }
+    assert created == ApiClient(
+        id="client-1", name="Test Company", nip="1234567890",
+        display_tax_id="PL 123-456-78-90", country="PL",
+    )
+
+
+def test_create_client_leaves_the_country_out_when_it_is_not_given():
+    client, calls = recording_client(lambda _: httpx.Response(201, json=API_CLIENT))
+
+    client.create_client(nip="1234567890", name="Test Company")
+
+    assert "country" not in json.loads(calls[0].content)
+
+
+def test_list_clients_sends_the_page_and_the_sort():
+    client, calls = recording_client(lambda _: httpx.Response(200, json={
+        "content": [API_CLIENT],
+        "page": {"number": 1, "size": 5, "totalElements": 6, "totalPages": 2},
+    }))
+
+    page = client.list_clients(page=1, size=5, sort="name,desc")
+
+    assert dict(calls[0].url.params) == {"page": "1", "size": "5", "sort": "name,desc"}
+    assert [found.id for found in page] == ["client-1"]
+    assert page.total_elements == 6
+
+
+def test_iter_clients_walks_every_page():
+    def respond(request):
+        number = int(request.url.params["page"])
+        return httpx.Response(200, json={
+            "content": [{"id": f"c-{number + 1}"}],
+            "page": {"number": number, "size": 1, "totalElements": 2, "totalPages": 2},
+        })
+
+    client, calls = recording_client(respond)
+
+    assert [found.id for found in client.iter_clients(size=1)] == ["c-1", "c-2"]
+    assert len(calls) == 2
+
+
+def test_delete_client_and_delete_document_issue_a_delete():
+    client, calls = recording_client(lambda _: httpx.Response(204))
+
+    assert client.delete_client("client-1") is None
+    assert client.delete_document("doc-1") is None
+
+    assert [(call.method, call.url.path) for call in calls] == [
+        ("DELETE", "/api/publics/v1/clients/client-1"),
+        ("DELETE", "/api/publics/v1/documents/doc-1"),
+    ]
+
+
+def test_for_client_sends_the_vendor_header_and_leaves_the_original_alone():
+    client, calls = recording_client(lambda _: httpx.Response(
+        200, json={"valid": True, "companyId": "vendor-1", "clientId": "client-1"}))
+
+    scoped = client.for_client("client-1").describe_credentials()
+    client.describe_credentials()
+
+    assert scoped.client_id == "client-1"
+    assert calls[0].headers["Vendor-Client"] == "client-1"
+    assert calls[0].headers["X-API-KEY"] == KEY
+    assert "Vendor-Client" not in calls[1].headers
+
+
+def test_closing_a_scoped_client_keeps_the_original_usable(monkeypatch):
+    http = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"valid": True})))
+    monkeypatch.setattr("autosignly.client.httpx.Client", lambda **_: http)
+    client = AutosignlyClient(KEY, SECRET, base_url="https://api.test/api")
+
+    with client.for_client("client-1") as scoped:
+        scoped.describe_credentials()
+
+    assert client.validate_credentials() is True
+    client.close()
+    assert http.is_closed
+
+
+def test_for_client_refuses_an_empty_id():
+    client, _ = recording_client(lambda _: httpx.Response(200, json={}))
+
+    with pytest.raises(ValueError):
+        client.for_client("")
+
+
+def test_an_unknown_vendor_client_is_a_not_found_with_its_error_type():
+    client, _ = recording_client(lambda _: httpx.Response(
+        404, json={"errorType": "VENDOR_CLIENT_NOT_FOUND", "info": "Vendor client not found"}))
+
+    with pytest.raises(NotFoundError) as raised:
+        client.for_client("client-1").get_document("doc-1")
+
+    assert raised.value.error_type == "VENDOR_CLIENT_NOT_FOUND"
+
+
+def test_list_documents_sends_the_cancellation_reason():
+    client, calls = recording_client(lambda _: httpx.Response(
+        200, json={"content": [{"id": "d-1", "cancellationReason": "EXPIRED"}]}))
+
+    page = client.list_documents(cancellation_reason="EXPIRED")
+
+    assert calls[0].url.params["cancellationReason"] == "EXPIRED"
+    assert page.content[0].cancellation_reason == "EXPIRED"
+
+
+def test_list_tags_sends_the_sort():
+    client, calls = recording_client(lambda _: httpx.Response(200, json={"content": []}))
+
+    client.list_tags(name="umow", sort="name,desc")
+
+    assert calls[0].url.params["name"] == "umow"
+    assert calls[0].url.params["sort"] == "name,desc"
+
+
+def test_get_document_reports_the_rejection_and_the_link_expiry():
+    client, _ = recording_client(lambda _: httpx.Response(200, json={
+        "id": "d-1",
+        "cancellationReason": "REJECTED_BY_SIGNER",
+        "fileUrlExpiresAt": "2026-12-25T10:00:00Z",
+        "signerResponses": [{
+            "email": "a@b.test",
+            "rejectedAt": "2026-12-25T09:00:00Z",
+            "rejectionReason": "Wrong amount",
+        }],
+    }))
+
+    document = client.get_document("d-1")
+
+    assert document.cancellation_reason == "REJECTED_BY_SIGNER"
+    assert document.file_url_expires_at == "2026-12-25T10:00:00Z"
+    assert document.signers[0].rejected_at == "2026-12-25T09:00:00Z"
+    assert document.signers[0].rejection_reason == "Wrong amount"

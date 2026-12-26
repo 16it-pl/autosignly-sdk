@@ -20,7 +20,20 @@ import { parse as parseYaml } from "yaml";
 
 import { AutosignlyClient } from "./client.js";
 import {
+  AttachmentFormat,
+  AttachmentStatus,
+  CancellationReason,
+  DocumentStatus,
+  EnvironmentType,
+  PartyType,
+  SignatureMode,
+  SignatureType,
+  SigningMode,
+  SigningStatus,
+  VerificationMethod,
+  apiClientToPayload,
   signerToPayload,
+  toApiClient,
   toAllowedSignatureType,
   toAttachment,
   toCredentials,
@@ -58,7 +71,7 @@ interface SpecParameter {
 const SPEC_PATH = join(import.meta.dirname, "..", "..", "..", "spec", "autodocuments-v1.yaml");
 const spec = parseYaml(readFileSync(SPEC_PATH, "utf8")) as {
   components: {
-    schemas: Record<string, { properties?: Record<string, unknown> }>;
+    schemas: Record<string, { properties?: Record<string, unknown>; enum?: string[] }>;
     parameters?: Record<string, SpecParameter>;
   };
   webhooks?: Record<
@@ -90,6 +103,7 @@ function keysReadBy(parser: (payload: never) => unknown): string[] {
 }
 
 const PARSERS: [string, string, (payload: never) => unknown][] = [
+  ["toApiClient", "ClientResponse", toApiClient],
   ["toAttachment", "AttachmentResponse", toAttachment],
   ["toSignaturePolicy", "SignaturePolicy", toSignaturePolicy],
   ["toAllowedSignatureType", "AllowedSignatureType", toAllowedSignatureType],
@@ -125,6 +139,63 @@ for (const [name, schema, parser] of PARSERS) {
   });
 }
 
+for (const [name, schema, parser] of PARSERS) {
+  test(`${name} reads every field declared in ${schema}`, () => {
+    const read = new Set(keysReadBy(parser));
+    const uncovered = [...propertiesOf(schema)].filter((key) => !read.has(key));
+
+    assert.deepEqual(uncovered, [], `${name} misses fields the API sends: ${uncovered.join(", ")}`);
+  });
+}
+
+const CONSTANTS: [string, Record<string, string>][] = [
+  ["SignatureType", SignatureType],
+  ["VerificationMethod", VerificationMethod],
+  ["SignatureMode", SignatureMode],
+  ["DocumentSigningMode", SigningMode],
+  ["SigningStatusV1", SigningStatus],
+  ["DocumentStatus", DocumentStatus],
+  ["EnvironmentType", EnvironmentType],
+  ["PartyType", PartyType],
+  ["AttachmentFormat", AttachmentFormat],
+  ["DocumentAttachmentStatus", AttachmentStatus],
+  ["CancellationReason", CancellationReason],
+];
+
+for (const [schema, constants] of CONSTANTS) {
+  test(`the constants cover every value of ${schema}`, () => {
+    const known = new Set(Object.values(constants));
+    const missing = (spec.components.schemas[schema]!.enum ?? []).filter((value) => !known.has(value));
+
+    assert.deepEqual(missing, []);
+  });
+}
+
+function parameterNames(path: string, method: string): Set<string> {
+  const paths = (
+    spec as unknown as {
+      paths: Record<string, Record<string, { parameters: { name: string }[] }>>;
+    }
+  ).paths;
+  return new Set(paths[path]![method]!.parameters.map((parameter) => parameter.name));
+}
+
+test("apiClientToPayload sends exactly the fields the API accepts", () => {
+  const payload = apiClientToPayload({ nip: "1234567890", name: "Test Company", country: "PL" });
+  assert.deepEqual(new Set(Object.keys(payload)), propertiesOf("ClientRequest"));
+});
+
+test("the client and tag filters and the Vendor-Client header exist in the spec", () => {
+  const clients = parameterNames("/api/publics/v1/clients", "get");
+  for (const sent of ["page", "size", "sort"]) assert.ok(clients.has(sent));
+  assert.ok(!clients.has("Vendor-Client"));
+
+  const tags = parameterNames("/api/publics/v1/tags", "get");
+  for (const sent of ["name", "page", "size", "sort", "Vendor-Client"]) assert.ok(tags.has(sent));
+
+  assert.ok(parameterNames("/api/publics/v1/documents/{documentId}", "delete").has("Vendor-Client"));
+});
+
 test("toPage reads the envelope the API sends", () => {
   const envelope = propertiesOf("PageResponseDocumentListItemResponseV1");
   const unknown = keysReadBy((payload) => toPage(payload, () => null)).filter(
@@ -144,11 +215,11 @@ test("signerToPayload sends only fields the API accepts", () => {
   const declared = propertiesOf("ExternalSignerRequest");
   const sent = Object.keys(
     signerToPayload({
-      firstName: "Anna",
-      lastName: "Nowak",
-      email: "anna@example.com",
+      firstName: "Test",
+      lastName: "Signer",
+      email: "signer1@example.com",
       country: "PL",
-      phoneNumber: "+48123456789",
+      phoneNumber: "+48000000000",
       locale: "pl",
       order: 1,
       signatureType: "AES",
@@ -164,16 +235,16 @@ test("partyToPayload sends only fields the API accepts", () => {
   const declared = propertiesOf("PartyRequest");
   const payload = partyToPayload({
     type: "COMPANY",
-    name: "Acme Sp. z o.o.",
-    firstname: "Jan",
-    taxId: "5842831253",
-    email: "kontakt@acme.pl",
-    phone: "+48500100200",
+    name: "Test Company",
+    firstname: "Test",
+    taxId: "1234567890",
+    email: "contact@example.com",
+    phone: "+48000000000",
     address: {
-      street: "Marszalkowska",
-      number: "12/34",
-      postalCode: "00-001",
-      city: "Warszawa",
+      street: "Test Street",
+      number: "1/2",
+      postalCode: "00-000",
+      city: "Test City",
       countryCode: "PL",
     },
   });
@@ -243,7 +314,7 @@ test("the document filters the client sends exist in the spec", () => {
   ).paths["/api/publics/v1/documents"].get.parameters;
   const declared = new Set(parameters.map((parameter) => parameter.name));
 
-  for (const sent of ["status", "tagId", "page", "size", "sort"]) {
+  for (const sent of ["status", "tagId", "cancellationReason", "page", "size", "sort"]) {
     assert.ok(declared.has(sent), `the API no longer accepts ${sent}`);
   }
 });
@@ -266,6 +337,9 @@ test("every endpoint the client calls exists in the spec", () => {
     "/api/publics/v1/tags/{tagId}",
     "/api/publics/v1/parties",
     "/api/publics/v1/parties/{partyId}",
+    "/api/publics/v1/webhooks",
+    "/api/publics/v1/clients",
+    "/api/publics/v1/clients/{clientId}",
   ];
 
   const missing = called.filter((path) => !paths.has(path));

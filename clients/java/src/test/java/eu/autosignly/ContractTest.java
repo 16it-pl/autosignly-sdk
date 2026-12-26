@@ -90,6 +90,7 @@ class ContractTest {
 
     static Stream<org.junit.jupiter.params.provider.Arguments> models() {
         return Stream.of(
+                org.junit.jupiter.params.provider.Arguments.of(Models.ApiClient.class, "ClientResponse"),
                 org.junit.jupiter.params.provider.Arguments.of(Models.Attachment.class, "AttachmentResponse"),
                 org.junit.jupiter.params.provider.Arguments.of(Models.SignaturePolicy.class, "SignaturePolicy"),
                 org.junit.jupiter.params.provider.Arguments.of(Models.AllowedSignatureType.class, "AllowedSignatureType"),
@@ -128,6 +129,70 @@ class ContractTest {
         assertThat(unknown)
                 .as("%s uses fields the API does not know: %s", model.getSimpleName(), unknown)
                 .isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0} covers {1}")
+    @MethodSource("models")
+    void modelCoversEveryFieldOfTheSchema(Class<?> model, String schema) {
+        Set<String> uncovered = propertiesOf(schema);
+        uncovered.removeAll(wireNamesOf(model));
+
+        assertThat(uncovered)
+                .as("%s misses fields the API sends: %s", model.getSimpleName(), uncovered)
+                .isEmpty();
+    }
+
+    static Stream<org.junit.jupiter.params.provider.Arguments> constants() {
+        return Stream.of(
+                org.junit.jupiter.params.provider.Arguments.of(Constants.SignatureType.class, "SignatureType"),
+                org.junit.jupiter.params.provider.Arguments.of(Constants.VerificationMethod.class, "VerificationMethod"),
+                org.junit.jupiter.params.provider.Arguments.of(Constants.SignatureMode.class, "SignatureMode"),
+                org.junit.jupiter.params.provider.Arguments.of(Constants.SigningMode.class, "DocumentSigningMode"),
+                org.junit.jupiter.params.provider.Arguments.of(Constants.SigningStatus.class, "SigningStatusV1"),
+                org.junit.jupiter.params.provider.Arguments.of(Constants.DocumentStatus.class, "DocumentStatus"),
+                org.junit.jupiter.params.provider.Arguments.of(Constants.EnvironmentType.class, "EnvironmentType"),
+                org.junit.jupiter.params.provider.Arguments.of(Constants.PartyType.class, "PartyType"),
+                org.junit.jupiter.params.provider.Arguments.of(Constants.AttachmentFormat.class, "AttachmentFormat"),
+                org.junit.jupiter.params.provider.Arguments.of(Constants.AttachmentStatus.class, "DocumentAttachmentStatus"),
+                org.junit.jupiter.params.provider.Arguments.of(Constants.CancellationReason.class, "CancellationReason"));
+    }
+
+    @ParameterizedTest(name = "{0} covers {1}")
+    @MethodSource("constants")
+    @SuppressWarnings("unchecked")
+    void constantsCoverEveryValueOfTheEnum(Class<?> constants, String schema) {
+        Map<String, Object> schemas =
+                (Map<String, Object>) ((Map<String, Object>) SPEC.get("components")).get("schemas");
+        List<String> values = (List<String>) ((Map<String, Object>) schemas.get(schema)).get("enum");
+
+        assertThat(Arrays.stream(constants.getDeclaredFields()).map(java.lang.reflect.Field::getName).toList())
+                .containsAll(values);
+    }
+
+    @Test
+    void theClientRequestSchemaIsTheOneTheClientSends() {
+        assertThat(propertiesOf("ClientRequest")).containsExactlyInAnyOrder("nip", "name", "country");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void theVendorClientHeaderIsDeclaredOnTheEndpointsThatAcceptIt() {
+        Map<String, Object> paths = (Map<String, Object>) SPEC.get("paths");
+
+        assertThat(parameterNames(paths, "/api/publics/v1/documents", "get")).contains("Vendor-Client");
+        assertThat(parameterNames(paths, "/api/publics/v1/documents/{documentId}", "delete")).contains("Vendor-Client");
+        assertThat(parameterNames(paths, "/api/publics/v1/clients", "get"))
+                .contains("page", "size", "sort")
+                .doesNotContain("Vendor-Client");
+        assertThat(parameterNames(paths, "/api/publics/v1/tags", "get")).contains("name", "page", "size", "sort");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> parameterNames(Map<String, Object> paths, String path, String method) {
+        Map<String, Object> operation = (Map<String, Object>) ((Map<String, Object>) paths.get(path)).get(method);
+        return ((List<Map<String, Object>>) operation.get("parameters")).stream()
+                .map(parameter -> (String) parameter.get("name"))
+                .toList();
     }
 
     @Test
@@ -173,7 +238,7 @@ class ContractTest {
 
         List<String> declared = parameters.stream().map(parameter -> (String) parameter.get("name")).toList();
 
-        assertThat(declared).contains("status", "tagId", "page", "size", "sort");
+        assertThat(declared).contains("status", "tagId", "cancellationReason", "page", "size", "sort");
     }
 
     @Test
@@ -196,7 +261,10 @@ class ContractTest {
                 "/api/publics/v1/tags",
                 "/api/publics/v1/tags/{tagId}",
                 "/api/publics/v1/parties",
-                "/api/publics/v1/parties/{partyId}");
+                "/api/publics/v1/parties/{partyId}",
+                "/api/publics/v1/webhooks",
+                "/api/publics/v1/clients",
+                "/api/publics/v1/clients/{clientId}");
 
         List<String> missing = new ArrayList<>(called);
         missing.removeAll(paths);

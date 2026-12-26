@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import mimetypes
 import random
@@ -15,6 +16,7 @@ from . import errors
 from ._version import __version__
 from .models import (
     AllowedSignatureType,
+    ApiClient,
     Attachment,
     Credentials,
     Document,
@@ -32,6 +34,7 @@ from .models import (
 
 PRODUCTION_BASE_URL = "https://app.autosignly.eu/api"
 API_PREFIX = "/publics/v1"
+_VENDOR_CLIENT_HEADER = "Vendor-Client"
 
 _RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 _MAX_RETRY_DELAY = 60.0
@@ -83,6 +86,74 @@ class AutosignlyClient:
         """Release the underlying connection pool."""
         if self._owns_client:
             self._http.close()
+
+    # -- API clients ---------------------------------------------------------
+
+    def for_client(self, client_id: str) -> "AutosignlyClient":
+        """Return a client that acts on the data of one of your API clients.
+
+        Every call made through it carries the ``Vendor-Client`` header. Keys,
+        rate limits, webhooks and billing stay yours. This instance is left
+        unchanged, so both can be used side by side. They share one connection
+        pool: closing this instance ends both.
+
+        The API client has to belong to the environment of the key; an unknown
+        one raises ``NotFoundError`` on the first call. API clients, webhooks
+        and ``validate_credentials`` are not available this way and are refused
+        with a 400: call them on the original instance.
+        """
+        if not client_id:
+            raise ValueError("client_id is required")
+        scoped = copy.copy(self)
+        scoped._owns_client = False
+        scoped._headers = {**self._headers, _VENDOR_CLIENT_HEADER: client_id}
+        return scoped
+
+    def create_client(self, *, nip: str, name: str, country: str | None = None) -> ApiClient:
+        """Add an API client of your company, in the environment of the key.
+
+        Pass the returned ``id`` to ``for_client`` to act on its data. A Polish
+        ``nip`` is checked against its checksum; separators and the PL prefix
+        are accepted. ``country`` is ISO 3166-1 alpha-2 and means PL when omitted.
+
+        The tax number and the name must both be unique among your API clients;
+        a repeated one is rejected with ``ValidationError``, so this call is not
+        safe to repeat blindly.
+        """
+        body = {"nip": nip, "name": name}
+        if country is not None:
+            body["country"] = country
+        return ApiClient.from_payload(self._request("POST", "/clients", json_body=body) or {})
+
+    def list_clients(self, *, page: int = 0, size: int = 20, sort: str | None = None) -> Page[ApiClient]:
+        """Return one page of the API clients of your company in this environment.
+
+        ``sort`` takes ``name,asc`` or ``name,desc``.
+        """
+        params: list[tuple[str, Any]] = [("page", page), ("size", size)]
+        if sort:
+            params.append(("sort", sort))
+        payload = self._request("GET", "/clients", params=params)
+        return _to_page(payload, ApiClient.from_payload)
+
+    def iter_clients(self, *, size: int = 50, sort: str | None = None) -> Iterator[ApiClient]:
+        """Walk every API client, fetching further pages as needed."""
+        page_number = 0
+        while True:
+            page = self.list_clients(page=page_number, size=size, sort=sort)
+            yield from page.content
+            if not page.has_next:
+                return
+            page_number += 1
+
+    def delete_client(self, client_id: str) -> None:
+        """Delete an API client together with its data.
+
+        You lose access to it within about 90 seconds. Its documents and files
+        are removed permanently after 3 days; signatures already in progress can
+        still be completed. An unknown client raises ``NotFoundError``.
+        """
+        self._request("DELETE", f"/clients/{client_id}")
 
     # -- credentials ---------------------------------------------------------
 
@@ -136,15 +207,21 @@ class AutosignlyClient:
         page: int = 0,
         size: int = 20,
         sort: str | None = None,
+        cancellation_reason: str | None = None,
     ) -> Page[DocumentSummary]:
         """Return one page of documents belonging to this environment.
 
         Several tags narrow the result: a document has to carry all of them. A
         tag that does not exist yields an empty page rather than an error.
+
+        ``cancellation_reason`` takes one of ``CancellationReason``. ``sort`` takes a
+        field and a direction, e.g. ``creationTimestamp,desc``.
         """
         params: list[tuple[str, Any]] = [("page", page), ("size", size)]
         if sort:
             params.append(("sort", sort))
+        if cancellation_reason:
+            params.append(("cancellationReason", cancellation_reason))
         if status:
             values = [status] if isinstance(status, str) else list(status)
             params.extend(("status", value) for value in values)
@@ -162,12 +239,14 @@ class AutosignlyClient:
         tag_id: str | Sequence[str] | None = None,
         size: int = 50,
         sort: str | None = None,
+        cancellation_reason: str | None = None,
     ) -> Iterator[DocumentSummary]:
         """Walk every document, fetching further pages as needed."""
         page_number = 0
         while True:
             page = self.list_documents(
-                status=status, tag_id=tag_id, page=page_number, size=size, sort=sort)
+                status=status, tag_id=tag_id, page=page_number, size=size, sort=sort,
+                cancellation_reason=cancellation_reason)
             yield from page.content
             if not page.has_next:
                 return
@@ -208,6 +287,19 @@ class AutosignlyClient:
         }
         payload = self._request("POST", "/documents", files=files)
         return payload.get("documentId", "")
+
+    def delete_document(self, document_id: str) -> None:
+        """Delete a document and invalidate its active signing links.
+
+        It disappears from the list and can no longer be fetched. The data is
+        kept for a short period and then removed permanently; deleting it again
+        within that period succeeds as well.
+
+        A document waiting for a USB seal is refused with ``ValidationError``
+        until the seal finishes. One that is unknown in this environment raises
+        ``PermissionDeniedError``.
+        """
+        self._request("DELETE", f"/documents/{document_id}")
 
     # -- attachments ---------------------------------------------------------
 
@@ -391,11 +483,24 @@ class AutosignlyClient:
 
     # -- tags ----------------------------------------------------------------
 
-    def list_tags(self, *, name: str | None = None, page: int = 0, size: int = 20) -> Page[Tag]:
-        """Return one page of the company tag pool for this environment."""
+    def list_tags(
+        self,
+        *,
+        name: str | None = None,
+        page: int = 0,
+        size: int = 20,
+        sort: str | None = None,
+    ) -> Page[Tag]:
+        """Return one page of the company tag pool for this environment.
+
+        ``name`` matches a fragment of the tag name, case-insensitive. ``sort``
+        takes a field and a direction, e.g. ``name,asc``.
+        """
         params: list[tuple[str, Any]] = [("page", page), ("size", size)]
         if name:
             params.append(("name", name))
+        if sort:
+            params.append(("sort", sort))
         payload = self._request("GET", "/tags", params=params)
         return _to_page(payload, Tag.from_payload)
 

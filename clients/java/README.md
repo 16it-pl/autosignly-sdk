@@ -34,7 +34,7 @@ var client = AutosignlyClient.of(System.getenv("AUTOSIGNLY_API_KEY"),
 
 var credentials = client.describeCredentials();
 System.out.println(credentials.environmentType());  // "PROD" or "SANDBOX"
-System.out.println(credentials.companyName());      // "ACME sp. z o.o."
+System.out.println(credentials.companyName());      // "Test Company"
 ```
 
 Checking this before the first call is worth the round trip: it is the only way
@@ -48,8 +48,8 @@ String documentId = client.uploadAndSign(
         "Rental agreement 2026",
         "contract.pdf",
         SigningOptions.of(List.of(
-                Signer.of("Anna", "Nowak", "anna@example.com", "PL").withOrder(1),
-                Signer.of("Jan", "Kowalski", "jan@example.com", "PL").withOrder(2)))
+                Signer.of("Test", "Signer", "signer1@example.com", "PL").withOrder(1),
+                Signer.of("Test", "Person", "signer2@example.com", "PL").withOrder(2)))
             .withSignature(SignatureType.SES, SignatureMode.SIGNATURES_CARD));
 ```
 
@@ -155,22 +155,39 @@ page rather than an error:
 var tagged = client.listDocuments(0, 50, List.of(DocumentStatus.SIGNED), List.of(tagId));
 ```
 
+The listing can also be narrowed to documents whose signing ended for a given reason, and sorted:
+
+```java
+var expired = client.listDocuments(
+        0, 50, null, null, CancellationReason.EXPIRED, "creationTimestamp,desc");
+```
+
+## Deleting a document
+
+```java
+client.deleteDocument(documentId);
+```
+
+The document disappears from the listing and its signing links stop working. The data is kept for a
+short period and then removed permanently; deleting the same document again within that period
+succeeds as well. A document waiting for its USB seal is refused with a 400 until the seal finishes.
+
 ## Parties
 
 A party is the other side of a document — a business or a natural person the company signs with.
 
 ```java
-Party acme = client.createParty(Party.company(
-        "Acme Sp. z o.o.", "5842831253", "kontakt@acme.pl",
-        new PartyAddress("Marszalkowska", "12/34", "00-001", "Warszawa", "PL")));
+Party testCompany = client.createParty(Party.company(
+        "Test Company", "1234567890", "contact@example.com",
+        new PartyAddress("Test Street", "1/2", "00-000", "Test City", "PL")));
 
-Page<Party> page = client.listParties(0, 20, "acme", Constants.PartyType.COMPANY);
+Page<Party> page = client.listParties(0, 20, "test", Constants.PartyType.COMPANY);
 for (Party party : client.iterateParties(50, null, null)) {
     System.out.println(party.id() + " " + party.name());
 }
 
-client.updateParty(acme.id(), Party.company("Acme Renamed", "5842831253", null, null));
-client.deleteParty(acme.id());
+client.updateParty(testCompany.id(), Party.company("Test Company Renamed", "1234567890", null, null));
+client.deleteParty(testCompany.id());
 ```
 
 A COMPANY needs a `taxId` and an `address`; a PERSON needs a `firstname` and an `email` —
@@ -184,6 +201,36 @@ than deduplicated, so look the party up before retrying a failed create.
 Parties belong to the environment of the key that created them: a sandbox key never sees a
 production party. Listing has no sort — the searchable fields are stored encrypted, so the server
 cannot order by them.
+
+## Acting for your clients
+
+If you serve other companies, add each one as an API client and act on its data with your own key.
+Keys, rate limits, webhooks and billing stay yours.
+
+```java
+var testCompany = client.createClient("1234567890", "Test Company");
+
+var testCompanyClient = client.forClient(testCompany.id());
+testCompanyClient.uploadAndSign(pdf, "Contract", "contract.pdf", SigningOptions.of(signers));
+
+for (var existing : client.iterateClients(50, "name,asc")) {
+    System.out.println(existing.id() + " " + existing.name());
+}
+
+client.deleteClient(testCompany.id());
+```
+
+`createClient` takes an optional third argument, the ISO country code; it is `PL` when left out.
+Clients belong to the environment of the key, and both the tax id and the name have to be unique
+among them.
+
+`forClient` returns a second client that sends the `Vendor-Client` header with every call and
+leaves the original untouched. An id that is not one of your clients answers with
+`AutosignlyException.NotFound`. Managing clients, webhooks and `validateCredentials` works only on
+the original client: the API refuses the header there with a 400.
+
+Deleting a client removes its documents permanently after three days. Signatures already in progress
+can still be completed.
 
 ## Webhooks
 
@@ -234,6 +281,9 @@ Four event types, all naming the document in `documentId`:
 
 `cancellationReason` is `REJECTED_BY_SIGNER`, `EXPIRED` or `CANCELLED_BY_SENDER`.
 `signerId` is null when the sender cancelled the process.
+
+Events about a document of one of your API clients arrive at your own webhook with `clientId` set to
+that client and `companyId` set to you. `clientId` is absent for your own documents.
 
 `DOCUMENT_ALL_SIGNATURES_DONE` arrives after finalization, not when the last
 signature lands, so the file behind `fileUrl` is the final one by the time you

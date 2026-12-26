@@ -24,7 +24,7 @@ public final class Models {
             String email,
             /** ISO 3166-1 alpha-2, e.g. "PL". Decides the applicable signature policy. */
             String country,
-            /** E.164, e.g. "+48123456789". Required for AES with SMS verification. */
+            /** E.164, e.g. "+48000000000". Required for AES with SMS verification. */
             String phoneNumber,
             /** BCP 47 tag for the signing UI shown to this signer. */
             String locale,
@@ -38,16 +38,19 @@ public final class Models {
             return new Signer(firstName, lastName, email, country, null, null, null, null, null);
         }
 
+        /** A copy with this position in the signing order, starting at 1. */
         public Signer withOrder(int order) {
             return new Signer(firstName, lastName, email, country, phoneNumber, locale, order,
                     signatureType, signatureVerificationMethod);
         }
 
+        /** A copy with this E.164 phone number, needed for SMS verification. */
         public Signer withPhoneNumber(String phoneNumber) {
             return new Signer(firstName, lastName, email, country, phoneNumber, locale, order,
                     signatureType, signatureVerificationMethod);
         }
 
+        /** A copy with its own signature type and verification method. */
         public Signer withSignature(String signatureType, String verificationMethod) {
             return new Signer(firstName, lastName, email, country, phoneNumber, locale, order,
                     signatureType, verificationMethod);
@@ -57,8 +60,23 @@ public final class Models {
     /** Which company and environment a key and secret pair resolves to. */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Credentials(
-            boolean valid, String companyId, String environmentId, String environmentType, String companyName) {}
+            boolean valid, String companyId, String environmentId, String environmentType, String companyName,
+            /** Set when called through {@link AutosignlyClient#forClient}, null otherwise. */
+            String clientId) {}
 
+    /**
+     * An API client of your company: another business whose data you act on.
+     *
+     * @param id           pass it to {@link AutosignlyClient#forClient}
+     * @param name         name of the client
+     * @param nip          tax number without separators and without the country prefix
+     * @param displayTaxId tax number as it was written
+     * @param country      ISO 3166-1 alpha-2, e.g. "PL"
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record ApiClient(String id, String name, String nip, String displayTaxId, String country) {}
+
+    /** A label from the company tag pool. */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Tag(String id, String name, String color) {}
 
@@ -122,10 +140,12 @@ public final class Models {
                     null, null, null);
         }
 
+        /** A copy with this phone number. */
         public Party withPhone(String phone) {
             return new Party(type, name, firstname, taxId, email, phone, address, id, createdAt);
         }
 
+        /** A copy with this address. */
         public Party withAddress(PartyAddress address) {
             return new Party(type, name, firstname, taxId, email, phone, address, id, createdAt);
         }
@@ -162,7 +182,11 @@ public final class Models {
              * carries: the document status says whether everyone is done, not
              * who.
              */
-            String signedAt) {}
+            String signedAt,
+            /** When this signer refused to sign, or null if they did not. */
+            String rejectedAt,
+            /** Comment left with the refusal, or null. */
+            String rejectionReason) {}
 
     /**
      * Where a signer stands, and the link they were given.
@@ -202,7 +226,11 @@ public final class Models {
             String signingMode,
             @JsonProperty("signerResponses") List<SignerDetails> signers,
             List<Tag> tags,
-            String fileUrl) {
+            String fileUrl,
+            /** When fileUrl stops working, in UTC. Null when there is no link. */
+            String fileUrlExpiresAt,
+            /** Why signing ended. Null unless the document is cancelled. */
+            String cancellationReason) {
 
         public List<SignerDetails> signers() {
             return signers == null ? List.of() : signers;
@@ -271,7 +299,9 @@ public final class Models {
             String status,
             String signingMode,
             String createdAt,
-            List<Tag> tags) {
+            List<Tag> tags,
+            /** Why signing ended. Null unless the document is cancelled. */
+            String cancellationReason) {
 
         public List<Tag> tags() {
             return tags == null ? List.of() : tags;
@@ -294,53 +324,75 @@ public final class Models {
     /** One page of a listing. */
     public record Page<T>(List<T> content, int number, int size, long totalElements, int totalPages) {
 
+        /** Whether another page follows this one. */
         public boolean hasNext() {
             return number + 1 < totalPages;
         }
     }
 
+    /** One signer has signed. */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record DocumentSignedPayload(String documentId, String signerId, String email) {}
 
+    /** Every signature has been collected. */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record DocumentAllSignaturesDonePayload(String documentId) {}
 
+    /**
+     * Signing ended without a complete set of signatures.
+     *
+     * <p>{@code signerId} is the signer who refused or whose link expired; null when the
+     * sender cancelled.
+     */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record DocumentCancelledPayload(
             String documentId, String cancellationReason, String signerId, String cancelledAt) {}
 
+    /** A cancelled document was restored. */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record DocumentRestoredPayload(String documentId, String restoredAt) {}
 
+    /** Delivery body for DOCUMENT_SIGNED. */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record DocumentSignedWebhook(
             String eventId,
             String companyId,
             String eventType,
             DocumentSignedPayload payload,
-            String companyApiId) {}
+            String companyApiId,
+            /** The API client the event concerns; companyId is then the vendor. Absent for your own documents. */
+            String clientId) {}
 
+    /** Delivery body for DOCUMENT_ALL_SIGNATURES_DONE. */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record DocumentAllSignaturesDoneWebhook(
             String eventId,
             String companyId,
             String eventType,
             DocumentAllSignaturesDonePayload payload,
-            String companyApiId) {}
+            String companyApiId,
+            /** The API client the event concerns; companyId is then the vendor. Absent for your own documents. */
+            String clientId) {}
 
+    /** Delivery body for DOCUMENT_CANCELLED. */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record DocumentCancelledWebhook(
             String eventId,
             String companyId,
             String eventType,
             DocumentCancelledPayload payload,
-            String companyApiId) {}
+            String companyApiId,
+            /** The API client the event concerns; companyId is then the vendor. Absent for your own documents. */
+            String clientId) {}
 
+    /** Delivery body for DOCUMENT_RESTORED. */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record DocumentRestoredWebhook(
             String eventId,
             String companyId,
             String eventType,
             DocumentRestoredPayload payload,
-            String companyApiId) {}
+            String companyApiId,
+            /** The API client the event concerns; companyId is then the vendor. Absent for your own documents. */
+            String clientId) {}
 }

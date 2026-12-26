@@ -25,9 +25,13 @@ class SignatureType:
 class VerificationMethod:
     """How an advanced signature verifies the signer's identity."""
 
+    #: A one-time code sent to the phone number of the signer.
     SMS = "SMS"
     WK = "WK"
+    #: A key held on the registered mobile device of the signer.
     BIOMETRIC = "BIOMETRIC"
+    #: A WebAuthn authenticator of the browser device: Face ID, fingerprint or PIN.
+    WEBAUTHN = "WEBAUTHN"
 
 
 class SignatureMode:
@@ -51,24 +55,47 @@ class SigningMode:
 
     REQUIRES_SIGNATURE = "REQUIRES_SIGNATURE"
     ALREADY_SIGNED = "ALREADY_SIGNED"
+    NO_SIGNATURE_REQUIRED = "NO_SIGNATURE_REQUIRED"
 
 
 class DocumentStatus:
     """Lifecycle of a document."""
 
+    #: Created, signers not yet assigned.
     GENERATED = "GENERATED"
+    #: Signers assigned, nothing sent yet.
     SIGNERS_ASSIGNED = "SIGNERS_ASSIGNED"
+    #: The initial USB seal is in progress; invitations have not gone out yet.
+    AWAITING_INITIAL_USB_SIGN = "AWAITING_INITIAL_USB_SIGN"
+    #: The initial seal failed and is retried automatically every hour, for up to 12 hours.
+    NEED_RETRY_USB_INITIAL = "NEED_RETRY_USB_INITIAL"
+    #: The initial seal ran out of retries and waits for a manual one.
+    USB_SIGN_INITIAL_FAILED = "USB_SIGN_INITIAL_FAILED"
+    #: Invitations sent, nobody has signed yet.
     WAITING_FOR_SIGNATURE = "WAITING_FOR_SIGNATURE"
+    #: At least one signer has signed.
     SIGNING_IN_PROGRESS = "SIGNING_IN_PROGRESS"
+    #: The final USB seal is in progress.
+    AWAITING_FINAL_USB_SIGN = "AWAITING_FINAL_USB_SIGN"
+    #: The final seal failed and is retried automatically every hour, for up to 12 hours.
+    NEED_RETRY_USB_FINALIZE = "NEED_RETRY_USB_FINALIZE"
+    #: The final seal ran out of retries and waits for a manual one.
+    USB_SIGN_FINAL_FAILED = "USB_SIGN_FINAL_FAILED"
     SIGNED = "SIGNED"
+    #: Ended for good: a refusal, an expired link, or a cancellation after a signature.
     CANCELLED = "CANCELLED"
+    #: Cancelled by the sender before any signature; can be restored to GENERATED.
+    CANCELLED_REMOVABLE = "CANCELLED_REMOVABLE"
 
 
 class CancellationReason:
     """Why signing ended when the document is cancelled."""
 
+    #: A signer refused to sign.
     REJECTED_BY_SIGNER = "REJECTED_BY_SIGNER"
+    #: The link of the current signer expired before they signed.
     EXPIRED = "EXPIRED"
+    #: The sender cancelled the signing.
     CANCELLED_BY_SENDER = "CANCELLED_BY_SENDER"
 
 
@@ -92,6 +119,7 @@ class AttachmentFormat:
     PDF = "PDF"
     JPEG = "JPEG"
     PNG = "PNG"
+    HEIC = "HEIC"
 
 
 class AttachmentStatus:
@@ -108,6 +136,7 @@ class SigningStatus:
 
     SENT = "SENT"
     AWAITING_SIGNATURE = "AWAITING_SIGNATURE"
+    PENDING = "PENDING"
 
 
 @dataclass(slots=True)
@@ -123,6 +152,8 @@ class Credentials:
     environment_id: str | None = None
     environment_type: str | None = None
     company_name: str | None = None
+    #: Set when called through ``for_client``, None otherwise.
+    client_id: str | None = None
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> "Credentials":
@@ -132,6 +163,32 @@ class Credentials:
             environment_id=payload.get("environmentId"),
             environment_type=payload.get("environmentType"),
             company_name=payload.get("companyName"),
+            client_id=payload.get("clientId"),
+        )
+
+
+@dataclass(slots=True)
+class ApiClient:
+    """An API client of your company: another business whose data you act on.
+
+    Pass ``id`` to ``AutosignlyClient.for_client``. ``nip`` has no separators and no
+    country prefix; ``display_tax_id`` is the tax number as it was written.
+    """
+
+    id: str
+    name: str
+    nip: str | None = None
+    display_tax_id: str | None = None
+    country: str | None = None
+
+    @classmethod
+    def from_payload(cls, payload: dict[str, Any]) -> "ApiClient":
+        return cls(
+            id=payload.get("id", ""),
+            name=payload.get("name", ""),
+            nip=payload.get("nip"),
+            display_tax_id=payload.get("displayTaxId"),
+            country=payload.get("country"),
         )
 
 
@@ -376,6 +433,10 @@ class SignerDetails:
     the only per-signer progress the document carries: the document status says
     whether everyone is done, not who.
     """
+    #: When this signer refused to sign, or None if they did not.
+    rejected_at: str | None = None
+    #: Comment left with the refusal, or None.
+    rejection_reason: str | None = None
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> "SignerDetails":
@@ -391,6 +452,8 @@ class SignerDetails:
             signing_order=payload.get("signingOrder"),
             sandbox_sign_url=payload.get("sandboxSignUrl"),
             signed_at=payload.get("signedAt"),
+            rejected_at=payload.get("rejectedAt"),
+            rejection_reason=payload.get("rejectionReason"),
         )
 
 
@@ -503,6 +566,10 @@ class Document:
     signers: list[SignerDetails] = field(default_factory=list)
     tags: list[Tag] = field(default_factory=list)
     file_url: str | None = None
+    #: When ``file_url`` stops working, in UTC. None when there is no link.
+    file_url_expires_at: str | None = None
+    #: Why signing ended. None unless the document is cancelled.
+    cancellation_reason: str | None = None
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> "Document":
@@ -515,6 +582,8 @@ class Document:
             signers=[SignerDetails.from_payload(s) for s in payload.get("signerResponses") or []],
             tags=[Tag.from_payload(t) for t in payload.get("tags") or []],
             file_url=payload.get("fileUrl"),
+            file_url_expires_at=payload.get("fileUrlExpiresAt"),
+            cancellation_reason=payload.get("cancellationReason"),
         )
 
 
@@ -528,6 +597,8 @@ class DocumentSummary:
     signing_mode: str | None = None
     created_at: str | None = None
     tags: list[Tag] = field(default_factory=list)
+    #: Why signing ended. None unless the document is cancelled.
+    cancellation_reason: str | None = None
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> "DocumentSummary":
@@ -538,6 +609,7 @@ class DocumentSummary:
             signing_mode=payload.get("signingMode"),
             created_at=payload.get("createdAt"),
             tags=[Tag.from_payload(t) for t in payload.get("tags") or []],
+            cancellation_reason=payload.get("cancellationReason"),
         )
 
 
@@ -633,6 +705,8 @@ class DocumentSignedWebhook:
     event_type: str | None = None
     payload: DocumentSignedPayload | None = None
     company_api_id: str | None = None
+    #: The API client the event concerns; company_id is then the vendor. None for your own documents.
+    client_id: str | None = None
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> "DocumentSignedWebhook":
@@ -643,6 +717,7 @@ class DocumentSignedWebhook:
             event_type=payload.get("eventType"),
             payload=DocumentSignedPayload.from_payload(inner) if isinstance(inner, dict) else None,
             company_api_id=payload.get("companyApiId"),
+            client_id=payload.get("clientId"),
         )
 
 
@@ -655,6 +730,8 @@ class DocumentAllSignaturesDoneWebhook:
     event_type: str | None = None
     payload: DocumentAllSignaturesDonePayload | None = None
     company_api_id: str | None = None
+    #: The API client the event concerns; company_id is then the vendor. None for your own documents.
+    client_id: str | None = None
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> "DocumentAllSignaturesDoneWebhook":
@@ -665,6 +742,7 @@ class DocumentAllSignaturesDoneWebhook:
             event_type=payload.get("eventType"),
             payload=DocumentAllSignaturesDonePayload.from_payload(inner) if isinstance(inner, dict) else None,
             company_api_id=payload.get("companyApiId"),
+            client_id=payload.get("clientId"),
         )
 
 
@@ -677,6 +755,8 @@ class DocumentCancelledWebhook:
     event_type: str | None = None
     payload: DocumentCancelledPayload | None = None
     company_api_id: str | None = None
+    #: The API client the event concerns; company_id is then the vendor. None for your own documents.
+    client_id: str | None = None
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> "DocumentCancelledWebhook":
@@ -687,6 +767,7 @@ class DocumentCancelledWebhook:
             event_type=payload.get("eventType"),
             payload=DocumentCancelledPayload.from_payload(inner) if isinstance(inner, dict) else None,
             company_api_id=payload.get("companyApiId"),
+            client_id=payload.get("clientId"),
         )
 
 
@@ -699,6 +780,8 @@ class DocumentRestoredWebhook:
     event_type: str | None = None
     payload: DocumentRestoredPayload | None = None
     company_api_id: str | None = None
+    #: The API client the event concerns; company_id is then the vendor. None for your own documents.
+    client_id: str | None = None
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> "DocumentRestoredWebhook":
@@ -709,6 +792,7 @@ class DocumentRestoredWebhook:
             event_type=payload.get("eventType"),
             payload=DocumentRestoredPayload.from_payload(inner) if isinstance(inner, dict) else None,
             company_api_id=payload.get("companyApiId"),
+            client_id=payload.get("clientId"),
         )
 
 

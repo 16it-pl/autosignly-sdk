@@ -25,9 +25,9 @@ with AutosignlyClient(api_key="api_key_...", api_secret="api_sct_...") as client
         document_name="Consulting agreement",
         signers=[
             Signer(
-                first_name="Anna",
-                last_name="Nowak",
-                email="anna@example.com",
+                first_name="Test",
+                last_name="Signer",
+                email="signer1@example.com",
                 country="PL",
             )
         ],
@@ -60,6 +60,22 @@ carry all of them — and a tag that does not exist gives an empty page rather t
 ```python
 page = client.list_documents(tag_id=["contracts", "2026"], status="SIGNED")
 ```
+
+The listing can also be narrowed to documents whose signing ended for a given reason, and sorted:
+
+```python
+expired = client.list_documents(cancellation_reason="EXPIRED", sort="creationTimestamp,desc")
+```
+
+## Deleting a document
+
+```python
+client.delete_document(document_id)
+```
+
+The document disappears from the listing and its signing links stop working. The data is kept for a
+short period and then removed permanently; deleting the same document again within that period
+succeeds as well. A document waiting for its USB seal is refused with a 400 until the seal finishes.
 
 ## Downloading the file
 
@@ -154,21 +170,21 @@ A party is the other side of a document — a business or a natural person the c
 ```python
 from autosignly import Party, PartyAddress, PartyType
 
-acme = client.create_party(Party(
+test_company = client.create_party(Party(
     type=PartyType.COMPANY,
-    name="Acme Sp. z o.o.",
-    tax_id="5842831253",
-    email="kontakt@acme.pl",
-    address=PartyAddress(street="Marszalkowska", number="12/34",
-                         postal_code="00-001", city="Warszawa", country_code="PL"),
+    name="Test Company",
+    tax_id="1234567890",
+    email="contact@example.com",
+    address=PartyAddress(street="Test Street", number="1/2",
+                         postal_code="00-000", city="Test City", country_code="PL"),
 ))
 
-for party in client.list_parties(name="acme", type=PartyType.COMPANY):
+for party in client.list_parties(name="test", type=PartyType.COMPANY):
     print(party.id, party.name, party.tax_id)
 
-client.update_party(acme.id, Party(type=PartyType.COMPANY, name="Acme Renamed",
-                                   tax_id="5842831253"))
-client.delete_party(acme.id)
+client.update_party(test_company.id, Party(type=PartyType.COMPANY, name="Test Company Renamed",
+                                   tax_id="1234567890"))
+client.delete_party(test_company.id)
 ```
 
 A `COMPANY` needs a `tax_id` and an `address`; a `PERSON` needs a `firstname` and an `email`. A
@@ -181,6 +197,35 @@ than deduplicated, so look the party up before retrying a failed create.
 Parties belong to the environment of the key that created them: a sandbox key never sees a
 production party. Listing has no `sort` — the searchable fields are stored encrypted, so the
 server cannot order by them.
+
+## Acting for your clients
+
+If you serve other companies, add each one as an API client and act on its data with your own key.
+Keys, rate limits, webhooks and billing stay yours.
+
+```python
+test_company = client.create_client(nip="1234567890", name="Test Company")
+
+test_company_client = client.for_client(test_company.id)
+test_company_client.upload_and_sign(pdf=pdf, document_name="Contract", signers=[signer])
+
+for existing in client.iter_clients(sort="name,asc"):
+    print(existing.id, existing.name)
+
+client.delete_client(test_company.id)
+```
+
+`create_client` takes an optional `country`, an ISO code; it is `PL` when left out.
+Clients belong to the environment of the key, and both the tax id and the name have to be unique
+among them.
+
+`for_client` returns a second client that sends the `Vendor-Client` header with every call and
+leaves the original untouched. An id that is not one of your clients answers with
+`NotFoundError`. Managing clients, webhooks and `validate_credentials` works only on
+the original client: the API refuses the header there with a 400.
+
+Deleting a client removes its documents permanently after three days. Signatures already in progress
+can still be completed.
 
 ## Verifying webhooks
 
@@ -221,6 +266,9 @@ Four event types, all naming the document in `documentId`:
 
 `cancellationReason` is `REJECTED_BY_SIGNER`, `EXPIRED` or `CANCELLED_BY_SENDER`.
 `signerId` is null when the sender cancelled the process.
+
+Events about a document of one of your API clients arrive at your own webhook with `clientId` set to
+that client and `companyId` set to you. `clientId` is absent for your own documents.
 
 `DOCUMENT_ALL_SIGNATURES_DONE` arrives after finalization, not when the last
 signature lands, so the file behind `fileUrl` is the final one by the time you

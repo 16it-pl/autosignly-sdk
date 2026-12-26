@@ -14,6 +14,8 @@ import {
   ValidationError,
 } from "./errors.js";
 import {
+  type ApiClient,
+  type ApiClientRequest,
   type Attachment,
   type Credentials,
   type Document,
@@ -27,8 +29,10 @@ import {
   type Tag,
   type WebhookConfiguration,
   type WebhookRegistered,
+  apiClientToPayload,
   partyToPayload,
   signerToPayload,
+  toApiClient,
   toAttachment,
   toSignaturePolicy,
   toSmsCountry,
@@ -44,8 +48,10 @@ import {
 } from "./models.js";
 import { VERSION } from "./version.js";
 
+/** Address of the production API, used unless `baseUrl` says otherwise. */
 export const PRODUCTION_BASE_URL = "https://app.autosignly.eu/api";
 const API_PREFIX = "/publics/v1";
+const VENDOR_CLIENT_HEADER = "Vendor-Client";
 
 const RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
 const MAX_RETRY_DELAY_SECONDS = 60;
@@ -54,6 +60,7 @@ const IDEMPOTENT_METHODS = new Set(["GET", "DELETE"]);
 type Json = Record<string, unknown>;
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
+/** Settings of a client. All of them are optional. */
 export interface ClientOptions {
   baseUrl?: string;
   /** Per-request timeout in milliseconds. */
@@ -64,6 +71,7 @@ export interface ClientOptions {
   fetch?: FetchLike;
 }
 
+/** Paging and filters for listing documents. */
 export interface ListDocumentsOptions {
   page?: number;
   size?: number;
@@ -74,8 +82,22 @@ export interface ListDocumentsOptions {
    * them. A tag that does not exist yields an empty page rather than an error.
    */
   tagId?: string | string[];
+  /** One of `CancellationReason`. */
+  cancellationReason?: string;
+  /** Field and direction, e.g. "creationTimestamp,desc". */
+  sort?: string;
 }
 
+/** Paging and order for listing API clients. */
+export interface ListClientsOptions {
+  /** Page number, starting at 0. */
+  page?: number;
+  size?: number;
+  /** "name,asc" or "name,desc". */
+  sort?: string;
+}
+
+/** Who signs a document, and how. */
 export interface SendForSigningOptions {
   signers: Signer[];
   signatureType?: string;
@@ -85,6 +107,7 @@ export interface SendForSigningOptions {
   initiatorLocale?: string;
 }
 
+/** A PDF to upload, together with who signs it and how. */
 export interface UploadAndSignOptions extends SendForSigningOptions {
   pdf: Uint8Array;
   documentName: string;
@@ -102,6 +125,9 @@ export interface UploadAndSignOptions extends SendForSigningOptions {
  * to run on your own server.
  */
 export class AutosignlyClient {
+  readonly #apiKey: string;
+  readonly #apiSecret: string;
+  readonly #options: ClientOptions;
   readonly #baseUrl: string;
   readonly #headers: Record<string, string>;
   readonly #timeout: number;
@@ -113,6 +139,9 @@ export class AutosignlyClient {
       throw new TypeError("apiKey and apiSecret are required");
     }
 
+    this.#apiKey = apiKey;
+    this.#apiSecret = apiSecret;
+    this.#options = options;
     this.#baseUrl = (options.baseUrl ?? PRODUCTION_BASE_URL).replace(/\/+$/, "");
     this.#timeout = options.timeout ?? 30_000;
     this.#maxRetries = Math.max(0, options.maxRetries ?? 2);
@@ -123,6 +152,78 @@ export class AutosignlyClient {
       Accept: "application/json",
       "User-Agent": `autosignly-node/${VERSION}`,
     };
+  }
+
+  // -- API clients ---------------------------------------------------------
+
+  /**
+   * Return a client that acts on the data of one of your API clients instead of
+   * your own.
+   *
+   * Every call made through it carries the `Vendor-Client` header. Keys, rate
+   * limits, webhooks and billing stay yours. This instance is left unchanged, so
+   * both can be used side by side.
+   *
+   * The API client has to belong to the environment of the key; an unknown one
+   * throws `NotFoundError` on the first call. API clients, webhooks and
+   * `validateCredentials` are not available this way and are refused with a 400:
+   * call them on the original instance.
+   */
+  forClient(clientId: string): AutosignlyClient {
+    if (!clientId) {
+      throw new TypeError("clientId is required");
+    }
+    const scoped = new AutosignlyClient(this.#apiKey, this.#apiSecret, this.#options);
+    scoped.#headers[VENDOR_CLIENT_HEADER] = clientId;
+    return scoped;
+  }
+
+  /**
+   * Add an API client of your company, in the environment of the key.
+   *
+   * Pass the returned `id` to `forClient` to act on its data. The tax number and
+   * the name must both be unique among your API clients; a repeated one is
+   * rejected with `ValidationError`, so this call is not safe to repeat blindly.
+   */
+  async createClient(client: ApiClientRequest): Promise<ApiClient> {
+    const payload = await this.#request<Json>("POST", "/clients", {
+      json: apiClientToPayload(client),
+    });
+    return toApiClient(payload ?? {});
+  }
+
+  /** Return one page of the API clients of your company in this environment. */
+  async listClients(options: ListClientsOptions = {}): Promise<Page<ApiClient>> {
+    const params = new URLSearchParams({
+      page: String(options.page ?? 0),
+      size: String(options.size ?? 20),
+    });
+    if (options.sort) params.set("sort", options.sort);
+
+    const payload = await this.#request<Json>("GET", `/clients?${params}`);
+    return toPage(payload, toApiClient);
+  }
+
+  /** Walk every API client, fetching further pages as needed. */
+  async *iterClients(options: Omit<ListClientsOptions, "page"> = {}): AsyncGenerator<ApiClient> {
+    let page = 0;
+    for (;;) {
+      const result = await this.listClients({ ...options, page });
+      yield* result.content;
+      page += 1;
+      if (page >= result.totalPages || result.content.length === 0) return;
+    }
+  }
+
+  /**
+   * Delete an API client together with its data.
+   *
+   * You lose access to it within about 90 seconds. Its documents and files are
+   * removed permanently after 3 days; signatures already in progress can still be
+   * completed. An unknown client throws `NotFoundError`.
+   */
+  async deleteClient(clientId: string): Promise<void> {
+    await this.#request<null>("DELETE", `/clients/${clientId}`);
   }
 
   // -- credentials ---------------------------------------------------------
@@ -183,6 +284,8 @@ export class AutosignlyClient {
     });
     for (const status of toArray(options.status)) params.append("status", status);
     for (const tagId of toArray(options.tagId)) params.append("tagId", tagId);
+    if (options.cancellationReason) params.set("cancellationReason", options.cancellationReason);
+    if (options.sort) params.set("sort", options.sort);
 
     const payload = await this.#request<Json>("GET", `/documents?${params}`);
     return toPage(payload, toDocumentSummary);
@@ -255,6 +358,21 @@ export class AutosignlyClient {
 
     const payload = await this.#request<Json>("POST", "/documents", { form });
     return String(payload?.documentId ?? "");
+  }
+
+  /**
+   * Delete a document and invalidate its active signing links.
+   *
+   * It disappears from the list and can no longer be fetched. The data is kept
+   * for a short period and then removed permanently; deleting it again within
+   * that period succeeds as well.
+   *
+   * A document waiting for a USB seal is refused with `ValidationError` until the
+   * seal finishes. One that is unknown in this environment throws
+   * `PermissionDeniedError`.
+   */
+  async deleteDocument(documentId: string): Promise<void> {
+    await this.#request<null>("DELETE", `/documents/${documentId}`);
   }
 
   // -- attachments ---------------------------------------------------------
@@ -359,7 +477,6 @@ export class AutosignlyClient {
 
   // -- tags ----------------------------------------------------------------
 
-  /** Return one page of the company tag pool for this environment. */
   /**
    * Return one page of the company parties for this environment.
    *
@@ -417,12 +534,21 @@ export class AutosignlyClient {
     await this.#request<null>("DELETE", `/parties/${partyId}`);
   }
 
-  async listTags(options: { name?: string; page?: number; size?: number } = {}): Promise<Page<Tag>> {
+  /**
+   * Return one page of the company tag pool for this environment.
+   *
+   * `name` matches a fragment of the tag name, case-insensitive. `sort` takes a
+   * field and a direction, e.g. "name,asc".
+   */
+  async listTags(
+    options: { name?: string; page?: number; size?: number; sort?: string } = {},
+  ): Promise<Page<Tag>> {
     const params = new URLSearchParams({
       page: String(options.page ?? 0),
       size: String(options.size ?? 20),
     });
     if (options.name) params.set("name", options.name);
+    if (options.sort) params.set("sort", options.sort);
 
     const payload = await this.#request<Json>("GET", `/tags?${params}`);
     return toPage(payload, toTag);
